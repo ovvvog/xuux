@@ -216,6 +216,23 @@ sites:
     role: كالسابق
     fence: LAB_ONLY
     why: كالسابق.
+  - file: scripts/bench/restore-tcp-fault-probe.mjs
+    kind: pg.Pool
+    count: 1
+    purpose: >-
+      مِسبارُ أعطالِ TCP لـ`restore` (‏WL-637): مجمّعٌ على كلِّ قاعدةِ قياسٍ يُنشئُها `createDb` لملئها ببياناتِ القياس
+    role: superuser من DATABASE_URL على عنقودِ قياس
+    fence: LAB_ONLY
+    why: أداةُ قياسٍ تُشغَّلُ يدوياً، لا تُستدعى من `npm test` ولا من مسارٍ إنتاجيّ؛ لا تلمسُ إلا قواعدَ `probe_l78_*`.
+  - file: scripts/bench/restore-tcp-fault-probe.mjs
+    kind: pg.Client
+    count: 5
+    purpose: >-
+      وصلةُ إدارةٍ تُنشئُ قواعدَ القياسِ وتحذفُها، وقراءةُ صورةِ الهدف (‏العددُ وبصمةُ المعرِّفات)، ومراقبُ `pg_locks`/`pg_stat_activity`
+      وبديلُه عندَ انقطاعِه، ومحاولةُ اتصالٍ عبرَ الثقبِ الأسود (‏سيناريو blackhole-connect)
+    role: كالسابق
+    fence: LAB_ONLY
+    why: كالسابق.
   - file: scripts/fence-lab.mjs
     kind: pg.Pool
     count: 1
