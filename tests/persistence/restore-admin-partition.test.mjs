@@ -34,6 +34,9 @@ import {
 const CLI = new URL('../../scripts/restore.mjs', import.meta.url).pathname;
 /** حدُّ انتظارِ الأداة: أضعافُ مجموعِ الحدودِ المضبوطةِ أدناه، وأقلُّ كثيراً من «بلا حدّ». */
 const CLI_DEADLINE_MS = 45_000;
+// ‏`WL-637` B1: حدُّ الخطوةِ وميزانيّةُ الحذفِ متباعدانِ ليُرى الفرقُ فوقَ تذبذبِ الإقلاع (‏إعادةُ المراجعة C، M-1).
+const B1_STEP_MS = 20_000;
+const B1_DROP_MS = 2_000;
 const LIMITS_ENV = {
   RESTORE_IDLE_TX_TIMEOUT_MS: '3000',
   RESTORE_COMMIT_ACK_TIMEOUT_MS: '4000',
@@ -178,7 +181,7 @@ test(
 );
 
 test(
-  'WL-637 LIVE-78 (مراجعةُ B، B1): هدفٌ أنشأتْه الاستعادةُ وانقسامٌ صامتٌ أثناءَ الضخّ ⇒ حذفُه بحدِّ الحسمِ لا حدِّ الخطوة، ورسالةٌ صادقةٌ أنّه لم يُحذَف',
+  'WL-637 LIVE-78 (مراجعةُ B، B1): هدفٌ أنشأتْه الاستعادةُ وانقسامٌ صامتٌ أثناءَ الضخّ ⇒ حذفُه بميزانيّتِه لا حدِّ الخطوة، ورسالةٌ صادقةٌ أنّ حذفَه لم يُؤكَّد',
   { skip: skipWithoutDatabase, timeout: 110_000 },
   async () => {
     const { fixture, dump } = await productionSource('l78fresh');
@@ -197,15 +200,33 @@ test(
       const r = await runCli([dump, '--database', name, '--force'], {
         DATABASE_URL: url.toString(),
         ...LIMITS_ENV,
-        RESTORE_STEP_TIMEOUT_MS: '15000',
+        RESTORE_STEP_TIMEOUT_MS: String(B1_STEP_MS),
+        RESTORE_DROP_TIMEOUT_MS: String(B1_DROP_MS),
       });
       assert.ok(fired, `الانقسامُ لم يقع:\n${r.stdout}\n${r.stderr}`);
       assertBoundedFailure(r);
-      // ‏قبلَ الإصلاح: حذفٌ ينتظرُ حدَّ الخطوةِ ثانيةً (‏≈ 15 + 15 + 5) والرسالةُ «الهدفُ كما كان» والقاعدةُ باقية.
-      assert.match(r.stderr, /أنشأتْها هذه الاستعادةُ ولم تُحذَف/u, r.stderr);
-      assert.doesNotMatch(r.stderr, /الهدفُ كما كان\.?\s*$/u, r.stderr);
-      // ‏الزمنُ لا يُؤكَّد (‏الفرقُ حدُّ الحسمِ 10 ث مقابلَ حدِّ الخطوةِ 15 ث أصغرُ من تذبذبِ الإقلاع)؛ يُطبَعُ للقياس.
-      console.log(`# WL-637 B1 ms=${r.ms}`);
+      // ‏قبلَ الإصلاح: حذفٌ ينتظرُ حدَّ الخطوةِ ثانيةً (‏≈ 20 + 20 + 5 ⇒ «معلّقة» عندَ 45 ث) والرسالةُ «الهدفُ كما كان».
+      assert.match(r.stderr, /أنشأتْها هذه الاستعادةُ وتعذّرَ تأكيدُ حذفِها/u, r.stderr);
+      // ‏إعادةُ المراجعة C (‏L-1): لا «الهدفُ كما كان» في أيِّ موضعٍ من الرسالة (‏كانت تتناقضُ في سطرٍ واحد).
+      assert.doesNotMatch(r.stderr, /الهدفُ كما كان/u, r.stderr);
+      // ‏M-1: الحدُّ نفسُه مؤكَّد — الضخُّ (‏حدُّ الخطوة) + ميزانيّةُ الحذف + إغلاقُ الإدارة (‏5 ث) + هامشُ إقلاعٍ 12 ث؛
+      // وطفرةُ «الحذفُ بحدِّ الخطوة» ≈ 45 ث تتجاوزُه (‏وتتجاوزُ مهلةَ التعليق).
+      const bound = B1_STEP_MS + B1_DROP_MS + 5_000 + 12_000;
+      console.log(`# WL-637 B1 ms=${r.ms} bound=${bound}`);
+      assert.ok(r.ms < bound, `الحذفُ لم يلتزمْ ميزانيّتَه: ${r.ms} ms ≥ ${bound} ms`);
+      // ‏L-3: «تعذّرَ تأكيدُ حذفِها» صادقةٌ هنا — الفحصُ نفسُه ابتُلِع، فالقاعدةُ باقية.
+      const check = new pg.Client({ connectionString: l78AdminUrl() });
+      await check.connect();
+      try {
+        const left = await check.query('SELECT 1 FROM pg_database WHERE datname = $1', [name]);
+        assert.equal(
+          left.rowCount,
+          1,
+          'الرسالةُ تقولُ إنّها قد تكونُ باقية، والفحصُ ابتُلِعَ فيجبُ أن تبقى',
+        );
+      } finally {
+        await check.end();
+      }
     } finally {
       await proxy.close();
       const admin = new pg.Client({ connectionString: l78AdminUrl() });

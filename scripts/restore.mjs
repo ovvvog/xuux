@@ -48,6 +48,14 @@ const psqlTool = () => resolvePgTool('psql');
 export const RESTORE_APPLICATION_NAME = 'xuux-restore';
 // مهلةُ حسمِ حالِ المعاملةِ بعدَ فقدِ الجلسة (‏الخادمُ يُجهِضُها حينَ يكتشفُ انقطاعَ العميل).
 const SETTLE_TIMEOUT_MS = 10_000;
+// ‏`WL-637` (‏إعادةُ المراجعة C، M-2): حذفُ هدفٍ أنشأتْه الاستعادةُ ثمّ فشلت — **ميزانيّةٌ واحدةٌ للفحصِ والحذفِ معاً**
+// (‏كانت حدَّ الحسمِ لكلِّ عبارةٍ ⇒ ≈ 2×). ‏`RESTORE_DROP_TIMEOUT_MS` للاختبارِ والضبط.
+const DROP_CREATED_TIMEOUT_MS = envMsEarly('RESTORE_DROP_TIMEOUT_MS', SETTLE_TIMEOUT_MS);
+
+/** @param {string} name @param {number} fallback */
+function envMsEarly(name, fallback) {
+  return /^[1-9][0-9]{0,7}$/.test(process.env[name] ?? '') ? Number(process.env[name]) : fallback;
+}
 
 export const RESTORE_ERRORS = Object.freeze({
   ARGUMENT: 'RESTORE_ARGUMENT',
@@ -767,16 +775,25 @@ async function restoreVerifiedArchive(options, url, verified) {
         error instanceof RestoreError && error.code === RESTORE_ERRORS.COMMIT_OUTCOME_UNKNOWN;
       if (created && oid !== null && !unknown) {
         // ‏`WL-637` (‏مراجعةُ B، B1): الحذفُ على وصلةِ الإدارةِ نفسِها — إن كانت صامتةً انتظرَ حدَّ الخطوةِ كاملاً (‏مقيس: 40 ث
-        // بحدِّ 15 ث) وبقيت القاعدةُ ورسالةُ «الهدفُ كما كان» كاذبة. الآنَ بحدِّ الحسم، وإن لم يُحذَفْ قيلَ ذلك صراحةً.
+        // بحدِّ 15 ث) وبقيت القاعدةُ ورسالةُ «الهدفُ كما كان» كاذبة. الآنَ بميزانيّةٍ واحدةٍ للفحصِ والحذف، وإن لم يُؤكَّد الحذفُ قيلَ ذلك صراحةً.
         const dropError = await dropCreatedTarget(admin, options.database, oid).then(
           () => null,
           (/** @type {unknown} */ e) => e,
         );
         if (dropError !== null) {
-          const code = error instanceof RestoreError ? error.code : RESTORE_ERRORS.COMMAND_FAILED;
+          // ‏إعادةُ المراجعة C: L-2 — رمزُ الخطأِ الأصليُّ يبقى (‏`BackupError` أيضاً)؛ L-1 — يُنزَعُ «الهدفُ كما كان» من
+          // الرسالةِ الداخليّةِ فلا تتناقض؛ M-2 — مهلةُ العميلِ لا تُلغي `DROP` عندَ الخادم، فالحذفُ «لم يُؤكَّد» لا «لم يقع».
+          const code =
+            (error instanceof RestoreError || error instanceof BackupError) &&
+            typeof error.code === 'string'
+              ? error.code
+              : RESTORE_ERRORS.COMMAND_FAILED;
+          const inner = (error instanceof Error ? error.message : String(error))
+            .replace(/\s*[—:]?\s*(?:ف)?الهدفُ كما كانَ?(?: بالضبط)?\.?/gu, '')
+            .trim();
           throw new RestoreError(
             code,
-            `${error instanceof Error ? error.message : String(error)} — لكنّ قاعدةَ الهدفِ «${options.database}» أنشأتْها هذه الاستعادةُ ولم تُحذَف (${describe(dropError)}): الهدفُ ليسَ كما كان (‏كانَ غائباً)؛ تحقّقْ أنّها فارغةٌ واحذفْها يدوياً.`,
+            `${inner} — لكنّ قاعدةَ الهدفِ «${options.database}» أنشأتْها هذه الاستعادةُ وتعذّرَ تأكيدُ حذفِها (${describe(dropError)}): قد تكونُ باقيةً بمحتوىً جزئيٍّ أو فارغة (‏كانت غائبة)؛ تحقّقْ من وجودِها، فإن بقيت فافحصْها واحذفْها يدوياً.`,
           );
         }
       }
@@ -818,18 +835,27 @@ async function closeAdmin(pool, client) {
 
 /**
  * ‏`WL-627`: يحذفُ الهدفَ الذي أنشأته هذه الاستعادةُ — إن كانَ الاسمُ ما يزالُ لـ`oid` نفسِه.
+ * ‏`WL-637`: الفحصُ والحذفُ معاً بميزانيّةٍ واحدة (‏`RESTORE_DROP_TIMEOUT_MS`، افتراضاً حدُّ الحسم 10 ث). مهلةُ العميلِ
+ * لا تُلغي العبارةَ عندَ الخادم، فـ`DROP` قد يتمُّ بعدَها. وبينَ الفحصِ بالـ`oid` والحذفِ بالاسمِ نافذةٌ قائمةٌ منذُ
+ * `WL-627` (‏إعادةُ المراجعة C، I-1): القفلُ الاستشاريُّ يستبعدُ الاستعاداتِ الأخرى وحدَها.
  * @param {import('pg').PoolClient} admin
  * @param {string} database
  * @param {string} oid
  */
 async function dropCreatedTarget(admin, database, oid) {
+  const deadline = performance.now() + DROP_CREATED_TIMEOUT_MS;
   /** @param {string} text @param {unknown[]} [values] */
-  const bounded = (text, values = []) =>
-    admin.query(
+  const bounded = (text, values = []) => {
+    const left = Math.floor(deadline - performance.now());
+    if (left <= 0) {
+      return Promise.reject(new Error(`انقضت ميزانيّةُ الحذف (${DROP_CREATED_TIMEOUT_MS} ms)`));
+    }
+    return admin.query(
       /** @type {import('pg').QueryConfig} */ (
-        /** @type {unknown} */ ({ text, values, query_timeout: SETTLE_TIMEOUT_MS })
+        /** @type {unknown} */ ({ text, values, query_timeout: left })
       ),
     );
+  };
   const still = await bounded('SELECT 1 FROM pg_database WHERE datname = $1 AND oid = $2::oid', [
     database,
     oid,
