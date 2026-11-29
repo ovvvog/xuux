@@ -48,10 +48,19 @@ const LOCK_CLASS = 0x5875_7578;
  * @param {Record<string, string>} env
  */
 function runCli(args, env) {
+  // ‏مجموعةُ عمليّاتٍ مستقلّة (‏مراجعةُ A، F7): عندَ الحدِّ يُقتَلُ psql و`pg_restore` المُغلَّفُ معها، لا الأداةُ وحدَها.
   const child = spawn(process.execPath, [CLI, ...args], {
     env: { ...process.env, ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
+    detached: true,
   });
+  const killGroup = () => {
+    try {
+      if (child.pid !== undefined) process.kill(-child.pid, 'SIGKILL');
+    } catch {
+      /* المجموعةُ خرجت */
+    }
+  };
   let stdout = '';
   let stderr = '';
   child.stdout.setEncoding('utf8');
@@ -68,12 +77,13 @@ function runCli(args, env) {
     let hung = false;
     const timer = setTimeout(() => {
       hung = true;
-      child.kill('SIGKILL');
+      killGroup();
     }, CLI_DEADLINE_MS);
     timer.unref();
     child.on('error', reject);
     child.on('close', (code) => {
       clearTimeout(timer);
+      killGroup();
       resolve({ code, stdout, stderr, ms: Date.now() - started, hung });
     });
   });
@@ -162,6 +172,49 @@ test(
     } finally {
       await proxy.close();
       await target.drop();
+      await fixture.cleanup();
+    }
+  },
+);
+
+test(
+  'WL-637 LIVE-78 (مراجعةُ B، B1): هدفٌ أنشأتْه الاستعادةُ وانقسامٌ صامتٌ أثناءَ الضخّ ⇒ حذفُه بحدِّ الحسمِ لا حدِّ الخطوة، ورسالةٌ صادقةٌ أنّه لم يُحذَف',
+  { skip: skipWithoutDatabase, timeout: 110_000 },
+  async () => {
+    const { fixture, dump } = await productionSource('l78fresh');
+    const name = `l78fresh_${process.pid}_${Date.now()}`;
+    const proxy = await startFaultProxy({
+      host: '127.0.0.1',
+      port: Number(new URL(l78AdminUrl()).port || 5432),
+    });
+    try {
+      let fired = false;
+      void proxy.severOn('COPY ', { mode: 'stall', thenStallAll: true }).then(() => {
+        fired = true;
+      });
+      const url = new URL(proxy.urlFor(l78AdminUrl()));
+      url.searchParams.set('sslmode', 'disable');
+      const r = await runCli([dump, '--database', name, '--force'], {
+        DATABASE_URL: url.toString(),
+        ...LIMITS_ENV,
+        RESTORE_STEP_TIMEOUT_MS: '15000',
+      });
+      assert.ok(fired, `الانقسامُ لم يقع:\n${r.stdout}\n${r.stderr}`);
+      assertBoundedFailure(r);
+      // ‏قبلَ الإصلاح: حذفٌ ينتظرُ حدَّ الخطوةِ ثانيةً (‏≈ 15 + 15 + 5) والرسالةُ «الهدفُ كما كان» والقاعدةُ باقية.
+      assert.match(r.stderr, /أنشأتْها هذه الاستعادةُ ولم تُحذَف/u, r.stderr);
+      assert.doesNotMatch(r.stderr, /الهدفُ كما كان\.?\s*$/u, r.stderr);
+      // ‏الزمنُ لا يُؤكَّد (‏الفرقُ حدُّ الحسمِ 10 ث مقابلَ حدِّ الخطوةِ 15 ث أصغرُ من تذبذبِ الإقلاع)؛ يُطبَعُ للقياس.
+      console.log(`# WL-637 B1 ms=${r.ms}`);
+    } finally {
+      await proxy.close();
+      const admin = new pg.Client({ connectionString: l78AdminUrl() });
+      await admin.connect();
+      try {
+        await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+      } finally {
+        await admin.end();
+      }
       await fixture.cleanup();
     }
   },

@@ -22,6 +22,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { performance } from 'node:perf_hooks';
 import pg from 'pg';
 import { fileURLToPath } from 'node:url';
 import {
@@ -765,7 +766,19 @@ async function restoreVerifiedArchive(options, url, verified) {
       const unknown =
         error instanceof RestoreError && error.code === RESTORE_ERRORS.COMMIT_OUTCOME_UNKNOWN;
       if (created && oid !== null && !unknown) {
-        await dropCreatedTarget(admin, options.database, oid).catch(() => undefined);
+        // ‏`WL-637` (‏مراجعةُ B، B1): الحذفُ على وصلةِ الإدارةِ نفسِها — إن كانت صامتةً انتظرَ حدَّ الخطوةِ كاملاً (‏مقيس: 40 ث
+        // بحدِّ 15 ث) وبقيت القاعدةُ ورسالةُ «الهدفُ كما كان» كاذبة. الآنَ بحدِّ الحسم، وإن لم يُحذَفْ قيلَ ذلك صراحةً.
+        const dropError = await dropCreatedTarget(admin, options.database, oid).then(
+          () => null,
+          (/** @type {unknown} */ e) => e,
+        );
+        if (dropError !== null) {
+          const code = error instanceof RestoreError ? error.code : RESTORE_ERRORS.COMMAND_FAILED;
+          throw new RestoreError(
+            code,
+            `${error instanceof Error ? error.message : String(error)} — لكنّ قاعدةَ الهدفِ «${options.database}» أنشأتْها هذه الاستعادةُ ولم تُحذَف (${describe(dropError)}): الهدفُ ليسَ كما كان (‏كانَ غائباً)؛ تحقّقْ أنّها فارغةٌ واحذفْها يدوياً.`,
+          );
+        }
       }
       throw error;
     }
@@ -810,12 +823,19 @@ async function closeAdmin(pool, client) {
  * @param {string} oid
  */
 async function dropCreatedTarget(admin, database, oid) {
-  const still = await admin.query(
-    'SELECT 1 FROM pg_database WHERE datname = $1 AND oid = $2::oid',
-    [database, oid],
-  );
+  /** @param {string} text @param {unknown[]} [values] */
+  const bounded = (text, values = []) =>
+    admin.query(
+      /** @type {import('pg').QueryConfig} */ (
+        /** @type {unknown} */ ({ text, values, query_timeout: SETTLE_TIMEOUT_MS })
+      ),
+    );
+  const still = await bounded('SELECT 1 FROM pg_database WHERE datname = $1 AND oid = $2::oid', [
+    database,
+    oid,
+  ]);
   if ((still.rowCount ?? 0) === 0) return;
-  await admin.query(`DROP DATABASE IF EXISTS ${quoteIdent(database)}`);
+  await bounded(`DROP DATABASE IF EXISTS ${quoteIdent(database)}`);
 }
 
 /**
@@ -841,6 +861,8 @@ async function restoreInOneTransaction(options, targetUrl, verified, tools) {
     ['keepalives_interval', '5'],
     ['keepalives_count', '3'],
     ['tcp_user_timeout', String(TCP_USER_TIMEOUT_MS)],
+    // ‏`WL-637` (‏مراجعةُ A، F6): حدُّ الاتّصالِ نفسُه لجلسةِ psql (‏libpq بالثواني، أدناه 2).
+    ['connect_timeout', String(Math.max(2, Math.ceil(CONNECT_TIMEOUT_MS / 1000)))],
   ])) {
     if (!sessionUrl.searchParams.has(key)) sessionUrl.searchParams.set(key, value);
   }
@@ -915,17 +937,18 @@ async function restoreInOneTransaction(options, targetUrl, verified, tools) {
       restoreProcess.kill('SIGKILL');
     });
     // ‏`WL-637`: حارسُ توقّفِ الضخّ (‏انظرْ `PUMP_STALL_TIMEOUT_MS`).
-    let lastProgress = Date.now();
+    // ‏ساعةٌ رتيبة (‏مراجعةُ A F3 / B B5): قفزةُ ساعةِ الجدارِ لا تقتلُ ضخّاً سليماً.
+    let lastProgress = performance.now();
     /** @type {number | null} */
     let stalledMs = null;
     const markProgress = () => {
-      lastProgress = Date.now();
+      lastProgress = performance.now();
     };
     restoreProcess.stdout.on('data', markProgress);
     child.stdin.on('drain', markProgress);
     const stallWatch = setInterval(
       () => {
-        const idle = Date.now() - lastProgress;
+        const idle = Math.round(performance.now() - lastProgress);
         if (child.stdin.writableNeedDrain || idle < PUMP_STALL_TIMEOUT_MS) return;
         stalledMs = idle;
         clearInterval(stallWatch);
