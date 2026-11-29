@@ -432,11 +432,15 @@ describe(
           }
         }
       });
-      cli.stderr?.on('data', () => {});
+      // ‏`WL-636` (‏مراجعةُ B، F4): stderr المُشرِفِ (‏والعمّالُ يرثونه) يُحفَظُ ليظهرَ في رسالةِ الرسوب — كانَ يُرمى.
+      let cliStderr = '';
+      cli.stderr?.on('data', (d) => {
+        cliStderr = (cliStderr + String(d)).slice(-8000);
+      });
       cli.stdout?.on('data', () => {
         for (const pid of spawnedPids(lines)) grandchildren.add(pid);
       });
-      return { cli, lines, cfgPath };
+      return { cli, lines, cfgPath, stderrTail: () => cliStderr };
     };
     /** @param {number} pid */
     const alive = (pid) => {
@@ -521,7 +525,7 @@ describe(
       /** @type {number | null} */
       let stubbornPid = null;
       try {
-        const { cli, lines, cfgPath } = launchCli({ alpha: 'stubborn' });
+        const { cli, lines, cfgPath, stderrTail } = launchCli({ alpha: 'stubborn' });
         await l75Until(
           () => lines.some((l) => l.ev === 'cli_started') || dead(cli),
           20_000,
@@ -536,7 +540,7 @@ describe(
         cli.kill('SIGKILL');
         const tDeath = Date.now();
         await l75Until(() => dead(cli), 5_000, 'المُشرِفُ مات');
-        assert.ok(alive(pid), 'العنيدُ حيٌّ بلا مُشرِف');
+        assert.ok(alive(pid), `العنيدُ حيٌّ بلا مُشرِف\n${stderrTail()}`);
         // ‏آخرُ كتابةٍ ناجحة: القيمةُ تتوقّفُ عن التغيّر. الحدُّ الأعلى: نافذةُ الإيجارِ + هامشُ الجدولة.
         let last = await probe(probeId.alpha);
         let tLastChange = tDeath;

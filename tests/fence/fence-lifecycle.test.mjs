@@ -1697,7 +1697,11 @@ describe(
           }
         }
       });
-      cli.stderr?.on('data', () => {});
+      // ‏`WL-636` (‏مراجعةُ B، F4): stderr المُشرِفِ (‏والعمّالُ يرثونه) يُحفَظُ ليظهرَ في رسالةِ الرسوب — كانَ يُرمى.
+      let cliStderr = '';
+      cli.stderr?.on('data', (d) => {
+        cliStderr = (cliStderr + String(d)).slice(-8000);
+      });
       await l75Until(
         () => lines.some((l) => l.ev === 'cli_started'),
         20_000,
@@ -1729,7 +1733,7 @@ describe(
         }
       };
       await l75Until(() => !alive(betaPid), 5_000, 'العاملُ العاديُّ خرجَ بانقطاعِ IPC');
-      assert.ok(alive(alphaPid), 'العنيدُ حيٌّ بلا مُشرِف — هذه النافذةُ المعلنة');
+      assert.ok(alive(alphaPid), `العنيدُ حيٌّ بلا مُشرِف — هذه النافذةُ المعلنة\n${cliStderr}`);
       const v1 = (await h.db.pool.query('SELECT v FROM state.fence_probe WHERE id = 7501')).rows[0]
         ?.v;
       await new Promise((r) => setTimeout(r, 200));
