@@ -1,0 +1,280 @@
+// وصلةُ الإدارةِ وحارسُ الضخّ — `WL-637` (‏`LIVE-78`).
+//
+// قياسُ `scripts/bench/restore-tcp-fault-probe.mjs` (‏حجبُ 127.0.0.2:5432 بـiptables في الاتجاهين أثناءَ الضخّ): psql سقطَ
+// بحدودِه و`⛔ [RESTORE_COMMAND_FAILED]` طُبِعت، لكنّ **الأداةَ لم تخرج** حتى قُتِلت عندَ 240 ث — مقبسُ وصلةِ الإدارةِ
+// (‏حاملةِ القفلِ الاستشاريِّ `WL-627`) في FIN-WAIT-1 بلا حدّ. وهنا ثلاثةُ أحمرَ على الشيفرةِ قبلَ `WL-637` بلا عتادٍ
+// خاصّ (‏الوسيطُ، أو `pg_restore` مُغلَّف):
+//   1. انقسامٌ صامتٌ للمضيفِ عندَ `COMMIT` (‏كلُّ وصلةٍ قائمةٍ وجديدةٍ تُبتلَع، وFIN لا يُجاب) ⇒ الأداةُ تخرجُ بحدودِها.
+//   2. وصلةُ الإدارةِ لا تُجابُ عندَ الاتّصال ⇒ خروجٌ بحدِّ الاتّصالِ لا تعليق، والهدفُ لم يُلمَس.
+//   3. `pg_restore` يتوقّفُ في منتصفِ خرجِه وpsql ينتظر ⇒ حارسُ الضخِّ يقتلُ الاثنين بلا `COMMIT`.
+// وضابطٌ للحارس: ضغطُ رجوعٍ مشروع (‏عبارةٌ طويلةٌ والأنبوبُ ممتلئ) **لا** يُعَدُّ توقّفاً.
+// جهةُ الخادمِ (‏تحريرُ القفلِ بـ`tcp_user_timeout` بعدَ انقطاعٍ حقيقيّ) لا تُرى عبرَ الوسيط (‏مقابسُه سليمة) — مقيسةٌ
+// بالمِسبار، ودليلُها في `docs/ops/restore-tcp-limits-2026-11-29.md`.
+//
+// التشغيل: DATABASE_URL=... node --test tests/persistence/restore-admin-partition.test.mjs
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import pg from 'pg';
+import { createBackup } from '../../scripts/backup.mjs';
+import { resolvePgTool } from '../../scripts/lib/pg-tools.mjs';
+import { skipWithoutDatabase } from '../helpers/pg.mjs';
+import { startFaultProxy } from '../helpers/pg-fault-proxy.mjs';
+import {
+  l78AdminUrl,
+  l78BusyTarget,
+  l78Source,
+  l78TargetImage,
+  l78Url,
+} from '../helpers/live78-restore.mjs';
+
+const CLI = new URL('../../scripts/restore.mjs', import.meta.url).pathname;
+/** حدُّ انتظارِ الأداة: أضعافُ مجموعِ الحدودِ المضبوطةِ أدناه، وأقلُّ كثيراً من «بلا حدّ». */
+const CLI_DEADLINE_MS = 45_000;
+const LIMITS_ENV = {
+  RESTORE_IDLE_TX_TIMEOUT_MS: '3000',
+  RESTORE_COMMIT_ACK_TIMEOUT_MS: '4000',
+  RESTORE_STEP_TIMEOUT_MS: '8000',
+  RESTORE_CONNECT_TIMEOUT_MS: '3000',
+};
+const COMMIT_PATTERN = 'COMMIT;\u0000';
+const LOCK_CLASS = 0x5875_7578;
+
+/**
+ * @param {string[]} args
+ * @param {Record<string, string>} env
+ */
+function runCli(args, env) {
+  const child = spawn(process.execPath, [CLI, ...args], {
+    env: { ...process.env, ...env },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let stdout = '';
+  let stderr = '';
+  child.stdout.setEncoding('utf8');
+  child.stderr.setEncoding('utf8');
+  child.stdout.on('data', (c) => {
+    stdout += c;
+  });
+  child.stderr.on('data', (c) => {
+    stderr += c;
+  });
+  const started = Date.now();
+  /** @type {Promise<{ code: number | null, stdout: string, stderr: string, ms: number, hung: boolean }>} */
+  return new Promise((resolve, reject) => {
+    let hung = false;
+    const timer = setTimeout(() => {
+      hung = true;
+      child.kill('SIGKILL');
+    }, CLI_DEADLINE_MS);
+    timer.unref();
+    child.on('error', reject);
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolve({ code, stdout, stderr, ms: Date.now() - started, hung });
+    });
+  });
+}
+
+/** @param {string} label */
+async function productionSource(label) {
+  const fixture = await l78Source(label);
+  const dump = path.join(fixture.dir, 'prod.dump');
+  await createBackup(dump, l78Url(fixture.source.name));
+  return { fixture, dump };
+}
+
+/** حائزو القفلِ الاستشاريِّ لهدفٍ وجلساتُ الاستعادةِ الحيّة — من الخادمِ مباشرةً. @param {string} db */
+async function serverState(db) {
+  const admin = new pg.Client({ connectionString: l78AdminUrl() });
+  await admin.connect();
+  try {
+    const lock = await admin.query(
+      `SELECT count(*)::int AS n FROM pg_locks
+        WHERE locktype = 'advisory' AND granted AND classid = $1::oid
+          AND objid = (pg_catalog.hashtext($2)::bigint & 4294967295)::oid`,
+      [LOCK_CLASS, db],
+    );
+    const sessions = await admin.query(
+      `SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = $1 AND application_name = 'xuux-restore'`,
+      [db],
+    );
+    return { lockHolders: lock.rows[0].n, restoreSessions: sessions.rows[0].n };
+  } finally {
+    await admin.end();
+  }
+}
+
+/** @param {() => Promise<boolean>} cond @param {number} ms */
+async function until(cond, ms) {
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline) {
+    if (await cond()) return true;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return cond();
+}
+
+/** @param {{ hung: boolean, code: number | null, stdout: string, stderr: string }} r */
+function assertBoundedFailure(r) {
+  assert.equal(r.hung, false, `الأداةُ معلّقةٌ ${CLI_DEADLINE_MS} ms بلا حدّ:\n${r.stderr}`);
+  assert.equal(r.code, 1, `${r.stdout}\n${r.stderr}`);
+  assert.doesNotMatch(r.stdout, /RESTORE_OK/u);
+}
+
+test(
+  'WL-637 LIVE-78: انقسامٌ صامتٌ للمضيفِ عندَ COMMIT (كلُّ وصلةٍ تُبتلَع وFIN لا يُجاب) ⇒ الأداةُ تخرجُ بحدودِها، وإغلاقُ وصلةِ الإدارةِ لا يُعلِّقُها',
+  { skip: skipWithoutDatabase, timeout: 110_000 },
+  async () => {
+    const { fixture, dump } = await productionSource('l78part');
+    const target = await l78BusyTarget('l78partt');
+    const proxy = await startFaultProxy({
+      host: '127.0.0.1',
+      port: Number(new URL(l78AdminUrl()).port || 5432),
+    });
+    try {
+      const before = await l78TargetImage(target.pool);
+      let fired = false;
+      void proxy.severOn(COMMIT_PATTERN, { mode: 'stall', thenStallAll: true }).then(() => {
+        fired = true;
+      });
+      const url = new URL(proxy.urlFor(l78AdminUrl()));
+      url.searchParams.set('sslmode', 'disable');
+      const r = await runCli([dump, '--database', target.name, '--force'], {
+        DATABASE_URL: url.toString(),
+        ...LIMITS_ENV,
+      });
+      assert.ok(fired, `الانقسامُ لم يقع:\n${r.stdout}\n${r.stderr}`);
+      assertBoundedFailure(r);
+      // ‏COMMIT ابتُلِع والسؤالُ عنه ابتُلِع ⇒ النتيجةُ مجهولةٌ مُعلَنةٌ لا مفترَضة.
+      assert.match(r.stderr, /⛔ \[RESTORE_COMMIT_OUTCOME_UNKNOWN\]/u, r.stderr);
+      // ‏عبرَ الوسيطِ تبقى وصلةُ الإدارةِ عندَ الخادمِ حيّةً حتى يُغلَقَ الوسيط (‏مقابسُه سليمة) — ثمّ يُحرَّرُ القفل.
+      await proxy.close();
+      assert.ok(
+        await until(async () => (await serverState(target.name)).lockHolders === 0, 10_000),
+        'القفلُ الاستشاريُّ ما زالَ ممسوكاً بعدَ إغلاقِ الوسيط',
+      );
+      assert.equal((await serverState(target.name)).restoreSessions, 0);
+      assert.equal(await l78TargetImage(target.pool), before, 'الهدفُ تغيّرَ بلا COMMIT مؤكَّد');
+    } finally {
+      await proxy.close();
+      await target.drop();
+      await fixture.cleanup();
+    }
+  },
+);
+
+test(
+  'WL-637 LIVE-78: وصلةُ الإدارةِ لا تُجابُ عندَ الاتّصال ⇒ RESTORE_ADMIN_UNREACHABLE بحدِّ الاتّصال (RESTORE_CONNECT_TIMEOUT_MS) لا تعليق، والهدفُ لم يُلمَس',
+  { skip: skipWithoutDatabase, timeout: 110_000 },
+  async () => {
+    const { fixture, dump } = await productionSource('l78conn');
+    const target = await l78BusyTarget('l78connt');
+    const proxy = await startFaultProxy({
+      host: '127.0.0.1',
+      port: Number(new URL(l78AdminUrl()).port || 5432),
+    });
+    try {
+      const before = await l78TargetImage(target.pool);
+      // ‏قاعدةُ الإدارةِ في الأداةِ `postgres` (‏`administrationUrl`).
+      proxy.stallDatabase('postgres');
+      const url = new URL(proxy.urlFor(l78AdminUrl()));
+      url.searchParams.set('sslmode', 'disable');
+      const r = await runCli([dump, '--database', target.name, '--force'], {
+        DATABASE_URL: url.toString(),
+        ...LIMITS_ENV,
+      });
+      assertBoundedFailure(r);
+      assert.match(r.stderr, /⛔ \[RESTORE_ADMIN_UNREACHABLE\]/u, r.stderr);
+      assert.ok(r.ms < 20_000, `الخروجُ بعدَ ${r.ms} ms — أبعدُ من حدِّ الاتّصال (3000)`);
+      assert.deepEqual(await serverState(target.name), { lockHolders: 0, restoreSessions: 0 });
+      assert.equal(await l78TargetImage(target.pool), before, 'الهدفُ لُمِس');
+    } finally {
+      await proxy.close();
+      await target.drop();
+      await fixture.cleanup();
+    }
+  },
+);
+
+/**
+ * ‏`pg_restore` مُغلَّف: `--list`/`--version` تمرُّ كما هي؛ والضخُّ (‏`--file -`) يُنفَّذُ بـ`body`.
+ * @param {string} dir
+ * @param {string} body سطورُ sh؛ `$REAL` الأداةُ الحقيقيّة و`"$@"` معاملاتُها.
+ */
+function wrappedRestoreTool(dir, body) {
+  const real = resolvePgTool('pg_restore');
+  const file = path.join(dir, 'pg_restore');
+  fs.writeFileSync(
+    file,
+    `#!/bin/sh\nREAL=${JSON.stringify(real)}\ncase " $* " in *" --file "*) ;; *) exec "$REAL" "$@" ;; esac\n${body}\n`,
+    { mode: 0o755 },
+  );
+  return file;
+}
+
+test(
+  'WL-637 LIVE-78: pg_restore يتوقّفُ في منتصفِ خرجِه وpsql ينتظرُ المزيد ⇒ حارسُ الضخِّ يقتلُ الاثنين بلا COMMIT ⇒ RESTORE_COMMAND_FAILED والهدفُ كما كان',
+  { skip: skipWithoutDatabase, timeout: 110_000 },
+  async () => {
+    const { fixture, dump } = await productionSource('l78pump');
+    const target = await l78BusyTarget('l78pumpt');
+    try {
+      const before = await l78TargetImage(target.pool);
+      // ‏نصفُ الخرجِ تقريباً ثمّ لا شيء: `head` يُنهي الأداةَ الحقيقيّة، و`exec sleep` يُبقي الأنبوبَ مفتوحاً بلا بايت.
+      const tool = wrappedRestoreTool(fixture.dir, `"$REAL" "$@" | head -c 6000\nexec sleep 600`);
+      const r = await runCli([dump, '--database', target.name, '--force'], {
+        DATABASE_URL: l78AdminUrl(),
+        PG_RESTORE: tool,
+        ...LIMITS_ENV,
+        RESTORE_PUMP_STALL_TIMEOUT_MS: '3000',
+      });
+      assertBoundedFailure(r);
+      assert.match(r.stderr, /⛔ \[RESTORE_COMMAND_FAILED\] توقّفَ خرجُ pg_restore/u, r.stderr);
+      assert.ok(
+        await until(async () => (await serverState(target.name)).restoreSessions === 0, 10_000),
+        'جلسةُ الاستعادةِ ما زالت حيّة',
+      );
+      assert.equal((await serverState(target.name)).lockHolders, 0);
+      assert.equal(await l78TargetImage(target.pool), before, 'الهدفُ تغيّرَ بلا COMMIT');
+    } finally {
+      await target.drop();
+      await fixture.cleanup();
+    }
+  },
+);
+
+test(
+  'WL-637 LIVE-78 (ضابطُ الحارس): ضغطُ رجوعٍ مشروع — عبارةٌ تطولُ 6 ث أكثرَ من حدِّ التوقّف (3 ث) والأنبوبُ ممتلئ ⇒ ليسَ توقّفاً: RESTORE_OK',
+  { skip: skipWithoutDatabase, timeout: 110_000 },
+  async () => {
+    const { fixture, dump } = await productionSource('l78bp');
+    const target = await l78BusyTarget('l78bpt');
+    try {
+      // ‏عبارةٌ طويلةٌ أوّلاً ثمّ ~400 KB تعليقاتٍ (‏أكبرُ من الأنبوبِ وحدِّ الكتابة) ثمّ الخرجُ الحقيقيّ: psql مشغولٌ و`pg_restore`
+      // محجوبٌ على الكتابة — لا بايتَ يصلُ خلالَ 6 ث، ومدخلُ psql ممتلئ.
+      const tool = wrappedRestoreTool(
+        fixture.dir,
+        `printf 'SELECT pg_catalog.pg_sleep(6);\\n'\n` +
+          `i=0; while [ $i -lt 4000 ]; do printf -- '-- WL-637 pad %0100d\\n' 0; i=$((i+1)); done\n` +
+          `exec "$REAL" "$@"`,
+      );
+      const r = await runCli([dump, '--database', target.name, '--force'], {
+        DATABASE_URL: l78AdminUrl(),
+        PG_RESTORE: tool,
+        ...LIMITS_ENV,
+        RESTORE_PUMP_STALL_TIMEOUT_MS: '3000',
+      });
+      assert.equal(r.hung, false, r.stderr);
+      assert.equal(r.code, 0, `${r.stdout}\n${r.stderr}`);
+      assert.match(r.stdout, /\[RESTORE_OK\]/u, r.stdout);
+      assert.ok(r.ms > 6_000, `العبارةُ الطويلةُ لم تُنفَّذ (${r.ms} ms)`);
+    } finally {
+      await target.drop();
+      await fixture.cleanup();
+    }
+  },
+);
