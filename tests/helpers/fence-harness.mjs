@@ -282,6 +282,14 @@ export const NO_EFFECTS = {
 // مشتقّةٍ يمنحُها superuser (‏`loginBroker`) — الإنتاجُ peer/pg_ident بلا سرّ (‏D-SUP-2)، والمختبرُ يختبرُ peer.
 export const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const FENCE_MODULE = new URL('../../src/fence/db-fence.mjs', import.meta.url).href;
+/**
+ * ‏`WL-636` (‏SUP-06): إرسالُ العاملِ إلى المُشرِف. ‏`process.connected` وtry/catch لا يكفيان: مُشرِفٌ ماتَ ولم تُعالَجْ
+ * `disconnect` بعدُ ⇒ `connected` ما زالَ صادقاً، والكتابةُ تفشلُ بـ`EPIPE` **غيرَ متزامنة** — Node بلا نداءٍ راجعٍ يُطلِقُها
+ * حدثَ `error` على `process` (‏`internal/child_process` ‏`target._send`) فيموتُ العاملُ برمز 1. فالعاملُ «العنيدُ» لم يكن
+ * عنيداً في هذه النافذة (‏رسوبُ SUP-06 «العنيدُ حيٌّ بلا مُشرِف» في خطّافِ `WL-628`). النداءُ الراجعُ يبتلعُ الخطأ.
+ * يُختبَرُ وحدَه في `tests/fence/l75-worker-send.test.mjs`.
+ */
+export const L75_SEND_SRC = `const send = (m) => { if (process.connected) { try { process.send(m, () => {}); } catch {} } };`;
 export const L75_WORKER_SRC = `
 import { createHmac } from 'node:crypto';
 import pg from 'pg';
@@ -289,7 +297,7 @@ import { assertFencedSession, dbFenceMode, fileKeyProvider, newBootId, sealFence
   from ${JSON.stringify(FENCE_MODULE)};
 const env = process.env;
 const mode = env.L75_MODE ?? 'write';
-const send = (m) => { if (process.connected) { try { process.send(m); } catch {} } };
+${L75_SEND_SRC}
 process.on('disconnect', () => { if (mode !== 'stubborn') process.exit(70); });
 if (dbFenceMode(env) !== 'required') process.exit(64);
 if (mode === 'die-before-hello') process.exit(11);
