@@ -22,6 +22,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { performance } from 'node:perf_hooks';
 import pg from 'pg';
 import { fileURLToPath } from 'node:url';
 import {
@@ -47,6 +48,14 @@ const psqlTool = () => resolvePgTool('psql');
 export const RESTORE_APPLICATION_NAME = 'xuux-restore';
 // مهلةُ حسمِ حالِ المعاملةِ بعدَ فقدِ الجلسة (‏الخادمُ يُجهِضُها حينَ يكتشفُ انقطاعَ العميل).
 const SETTLE_TIMEOUT_MS = 10_000;
+// ‏`WL-637` (‏إعادةُ المراجعة C، M-2): حذفُ هدفٍ أنشأتْه الاستعادةُ ثمّ فشلت — **ميزانيّةٌ واحدةٌ للفحصِ والحذفِ معاً**
+// (‏كانت حدَّ الحسمِ لكلِّ عبارةٍ ⇒ ≈ 2×). ‏`RESTORE_DROP_TIMEOUT_MS` للاختبارِ والضبط.
+const DROP_CREATED_TIMEOUT_MS = envMsEarly('RESTORE_DROP_TIMEOUT_MS', SETTLE_TIMEOUT_MS);
+
+/** @param {string} name @param {number} fallback */
+function envMsEarly(name, fallback) {
+  return /^[1-9][0-9]{0,7}$/.test(process.env[name] ?? '') ? Number(process.env[name]) : fallback;
+}
 
 export const RESTORE_ERRORS = Object.freeze({
   ARGUMENT: 'RESTORE_ARGUMENT',
@@ -68,6 +77,7 @@ export const RESTORE_ERRORS = Object.freeze({
   CONTENT_MISMATCH: 'RESTORE_CONTENT_MISMATCH',
   CONTENT_CHECK_FAILED: 'RESTORE_CONTENT_CHECK_FAILED',
   TARGET_BUSY: 'RESTORE_TARGET_BUSY',
+  ADMIN_UNREACHABLE: 'RESTORE_ADMIN_UNREACHABLE',
 });
 
 /**
@@ -81,6 +91,9 @@ const TARGET_LOCK_TIMEOUT = /^[1-9][0-9]{0,6}$/.test(
 )
   ? `${String(process.env['RESTORE_TARGET_LOCK_TIMEOUT_MS'])}ms`
   : '30s';
+const TARGET_LOCK_TIMEOUT_MS = TARGET_LOCK_TIMEOUT.endsWith('ms')
+  ? Number(TARGET_LOCK_TIMEOUT.slice(0, -2))
+  : 30_000;
 
 /** @param {string} name @param {number} fallback */
 const envMs = (name, fallback) =>
@@ -108,6 +121,31 @@ const COMMIT_ACK_TIMEOUT_MS = envMs('RESTORE_COMMIT_ACK_TIMEOUT_MS', 60_000);
  */
 const STEP_TIMEOUT_MS = envMs('RESTORE_STEP_TIMEOUT_MS', 600_000);
 const TCP_USER_TIMEOUT_MS = envMs('RESTORE_TCP_USER_TIMEOUT_MS', 60_000);
+/**
+ * ‏`WL-637` (‏`LIVE-78`، قياسُ `scripts/bench/restore-tcp-fault-probe.mjs`): **وصلةُ الإدارة** (‏حاملةُ القفلِ الاستشاريِّ
+ * `WL-627`) كانت بلا أيِّ حدّ: حجبُ الشبكةِ أثناءَ الضخِّ ⇒ psql يسقطُ بحدودِه وتُطبَعُ `⛔ [RESTORE_COMMAND_FAILED]` ثمّ
+ * **لا تخرجُ الأداة** (‏مقبسُ الإدارةِ في FIN-WAIT-1 يُعيدُ الإرسالَ حتى `tcp_retries2`)، والخادمُ يُبقي الجلسةَ
+ * ESTABLISHED بـkeepalive النظامِ (‏7200 ث) فيبقى القفلُ ممسوكاً ⇒ كلُّ استعادةٍ تاليةٍ `RESTORE_TARGET_BUSY`. الحدود:
+ * - **جهةُ الخادم:** `SET tcp_keepalives_*` و`tcp_user_timeout` للجلسةِ نفسِها (‏كجلسةِ psql) ⇒ الخلفيّةُ تُنهى ويُحرَّرُ
+ *   القفلُ بعدَ انقطاعٍ صامت. **تُتجاهَلُ على مقبسِ Unix** (‏لا TCP) — هناك لا انقطاعَ صامتاً أصلاً.
+ * - **جهةُ العميل:** حدُّ اتّصال (‏`RESTORE_CONNECT_TIMEOUT_MS`، افتراضيّاً 30000 — كانَ SYN يُعادُ ~127 ث بلا حدٍّ منّا)،
+ *   وحدٌّ لكلِّ عبارةٍ (‏حدُّ الخطوة؛ والقفلُ حدُّه + حدُّ الخطوة)، وإغلاقٌ بحدٍّ (‏`ADMIN_CLOSE_TIMEOUT_MS`) يهدمُ المقبسَ
+ *   إن لم يُغلَقْ.
+ * - **الضخّ:** خرجُ `pg_restore` كانَ بلا حدّ — توقّفُه وpsql جاهزٌ للمزيد (‏لا ضغطَ رجوع) يُبقي COPY نشطاً فلا يُطبَّقُ
+ *   حدُّ الخمولِ ولا TCP (‏الوصلةُ سليمة). الآنَ: لا بايتَ من `pg_restore` خلالَ `RESTORE_PUMP_STALL_TIMEOUT_MS` (‏افتراضيّاً
+ *   = حدُّ الخطوة) **ومدخلُ psql غيرُ ممتلئ** ⇒ يُقتَلُ الاثنان بلا `COMMIT` ⇒ `RESTORE_COMMAND_FAILED`. ضغطُ الرجوعِ
+ *   (‏الخادمُ مشغولٌ بعبارةٍ طويلة) ليسَ توقّفاً: الساعةُ تبدأُ من آخرِ بايتٍ أو آخرِ `drain`.
+ */
+const CONNECT_TIMEOUT_MS = envMs('RESTORE_CONNECT_TIMEOUT_MS', 30_000);
+const PUMP_STALL_TIMEOUT_MS = envMs('RESTORE_PUMP_STALL_TIMEOUT_MS', STEP_TIMEOUT_MS);
+const ADMIN_CLOSE_TIMEOUT_MS = 5_000;
+/** عباراتُ حدِّ TCP من جهةِ الخادمِ للجلسة (‏وصلةُ الإدارةِ وجلسةُ psql). */
+const SERVER_TCP_LIMITS = [
+  'SET tcp_keepalives_idle = 10',
+  'SET tcp_keepalives_interval = 5',
+  'SET tcp_keepalives_count = 3',
+  `SET tcp_user_timeout = ${TCP_USER_TIMEOUT_MS}`,
+];
 
 /**
  * نتيجةُ التحقّقِ من المحتوى (‏`WL-606`). `VERIFIED`: بصمةُ المستعادِ طابقت بصمةَ لقطةِ النسخِ ضمنَ
@@ -253,12 +291,20 @@ async function ensureDatabase(admin, database) {
  * @param {string} database
  */
 async function lockTarget(admin, database) {
+  // ‏`WL-637`: حدودُ TCP للخادمِ قبلَ القفل — موتُ هذه الوصلةِ بصمتٍ يُحرِّرُه خلالَ حدِّها لا بعدَ keepalive النظام.
+  for (const statement of SERVER_TCP_LIMITS) await admin.query(statement);
   await admin.query(`SET lock_timeout = '${TARGET_LOCK_TIMEOUT}'`);
   try {
-    await admin.query('SELECT pg_catalog.pg_advisory_lock($1, pg_catalog.hashtext($2))', [
-      TARGET_LOCK_CLASS,
-      database,
-    ]);
+    await admin.query(
+      /** @type {import('pg').QueryConfig} */ (
+        /** @type {unknown} */ ({
+          text: 'SELECT pg_catalog.pg_advisory_lock($1, pg_catalog.hashtext($2))',
+          values: [TARGET_LOCK_CLASS, database],
+          // ‏حدُّ العميلِ فوقَ حدِّ القفلِ عندَ الخادم: انتظارٌ مشروعٌ لاستعادةٍ أخرى لا يُقطَع، والصامتُ يُقطَع.
+          query_timeout: TARGET_LOCK_TIMEOUT_MS + STEP_TIMEOUT_MS,
+        })
+      ),
+    );
   } catch (error) {
     const code = /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (error))['code'];
     if (code === '55P03') {
@@ -679,9 +725,34 @@ async function restoreVerifiedArchive(options, url, verified) {
   const restoreTool = await resolveVerifiedRestoreTool(manifest.databaseVersion);
   const psql = await resolveVerifiedPsqlTool(manifest.databaseVersion);
   const toc = await readArchiveToc(restoreTool, archivePath);
-  const adminPool = new pg.Pool({ connectionString: administrationUrl(url), max: 1 });
+  // ‏`WL-637`: حدُّ اتّصالٍ وحدُّ عبارةٍ وkeepalive للمقبس؛ وحدودُ الخادمِ في `lockTarget`.
+  const adminPool = new pg.Pool({
+    connectionString: administrationUrl(url),
+    max: 1,
+    connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
+    query_timeout: STEP_TIMEOUT_MS,
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 10_000,
+  });
   adminPool.on('error', () => undefined);
-  const admin = await adminPool.connect();
+  /** @type {import('pg').PoolClient} */
+  let admin;
+  try {
+    admin = await adminPool.connect();
+  } catch (error) {
+    await adminPool.end().catch(() => undefined);
+    // ‏غيرُ الحدِّ (‏رفضُ اتّصال، مصادقة…) يمرُّ كما كان.
+    const timedOut =
+      error instanceof Error &&
+      /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (error))['code'] ===
+        undefined &&
+      /timeout/iu.test(error.message);
+    if (!timedOut) throw error;
+    throw new RestoreError(
+      RESTORE_ERRORS.ADMIN_UNREACHABLE,
+      `تعذّرَ الاتّصالُ بقاعدةِ الإدارةِ خلالَ ${CONNECT_TIMEOUT_MS} ms (${describe(error)}) — الهدفُ لم يُلمَس.`,
+    );
+  }
   admin.on('error', () => undefined);
   try {
     await lockTarget(admin, options.database);
@@ -703,29 +774,94 @@ async function restoreVerifiedArchive(options, url, verified) {
       const unknown =
         error instanceof RestoreError && error.code === RESTORE_ERRORS.COMMIT_OUTCOME_UNKNOWN;
       if (created && oid !== null && !unknown) {
-        await dropCreatedTarget(admin, options.database, oid).catch(() => undefined);
+        // ‏`WL-637` (‏مراجعةُ B، B1): الحذفُ على وصلةِ الإدارةِ نفسِها — إن كانت صامتةً انتظرَ حدَّ الخطوةِ كاملاً (‏مقيس: 40 ث
+        // بحدِّ 15 ث) وبقيت القاعدةُ ورسالةُ «الهدفُ كما كان» كاذبة. الآنَ بميزانيّةٍ واحدةٍ للفحصِ والحذف، وإن لم يُؤكَّد الحذفُ قيلَ ذلك صراحةً.
+        const dropError = await dropCreatedTarget(admin, options.database, oid).then(
+          () => null,
+          (/** @type {unknown} */ e) => e,
+        );
+        if (dropError !== null) {
+          // ‏إعادةُ المراجعة C: L-2 — رمزُ الخطأِ الأصليُّ يبقى (‏`BackupError` أيضاً)؛ L-1 — يُنزَعُ «الهدفُ كما كان» من
+          // الرسالةِ الداخليّةِ فلا تتناقض؛ M-2 — مهلةُ العميلِ لا تُلغي `DROP` عندَ الخادم، فالحذفُ «لم يُؤكَّد» لا «لم يقع».
+          const code =
+            (error instanceof RestoreError || error instanceof BackupError) &&
+            typeof error.code === 'string'
+              ? error.code
+              : RESTORE_ERRORS.COMMAND_FAILED;
+          const inner = (error instanceof Error ? error.message : String(error))
+            .replace(/\s*[—:]?\s*(?:ف)?الهدفُ كما كانَ?(?: بالضبط)?\.?/gu, '')
+            .trim();
+          throw new RestoreError(
+            code,
+            `${inner} — لكنّ قاعدةَ الهدفِ «${options.database}» أنشأتْها هذه الاستعادةُ وتعذّرَ تأكيدُ حذفِها (${describe(dropError)}): قد تكونُ باقيةً بمحتوىً جزئيٍّ أو فارغة (‏كانت غائبة)؛ تحقّقْ من وجودِها، فإن بقيت فافحصْها واحذفْها يدوياً.`,
+          );
+        }
       }
       throw error;
     }
   } finally {
-    admin.release(true);
-    await adminPool.end().catch(() => undefined);
+    await closeAdmin(adminPool, admin);
   }
 }
 
 /**
+ * ‏`WL-637`: إغلاقُ وصلةِ الإدارةِ بحدّ. ‏`release(true)` يُرسِلُ Terminate ثمّ FIN وينتظرُ إغلاقَ الطرفِ الآخر؛ على شبكةٍ
+ * صامتةٍ لا يأتي (‏مقيس: FIN-WAIT-1 والعمليّةُ لا تخرج). بعدَ الحدِّ يُهدَمُ المقبسُ محلّياً؛ تحريرُ القفلِ عندَ الخادمِ
+ * حينئذٍ لحدودِه (‏`SERVER_TCP_LIMITS`) لا لنا.
+ * @param {import('pg').Pool} pool
+ * @param {import('pg').PoolClient} client
+ */
+async function closeAdmin(pool, client) {
+  /** @type {{ stream?: { destroy: () => void, destroyed?: boolean } } | undefined} */
+  const connection = /** @type {any} */ (client).connection;
+  /** @type {NodeJS.Timeout | undefined} */
+  let timer;
+  const closed =
+    connection?.stream?.destroyed === true
+      ? Promise.resolve(true)
+      : new Promise((resolve) => {
+          /** @type {any} */ (client).once('end', () => resolve(true));
+        });
+  client.release(true);
+  const ended = await Promise.race([
+    Promise.all([closed, pool.end().catch(() => undefined)]).then(() => true),
+    new Promise((resolve) => {
+      timer = setTimeout(() => resolve(false), ADMIN_CLOSE_TIMEOUT_MS);
+    }),
+  ]);
+  clearTimeout(timer);
+  if (ended !== true) connection?.stream?.destroy();
+}
+
+/**
  * ‏`WL-627`: يحذفُ الهدفَ الذي أنشأته هذه الاستعادةُ — إن كانَ الاسمُ ما يزالُ لـ`oid` نفسِه.
+ * ‏`WL-637`: الفحصُ والحذفُ معاً بميزانيّةٍ واحدة (‏`RESTORE_DROP_TIMEOUT_MS`، افتراضاً حدُّ الحسم 10 ث). مهلةُ العميلِ
+ * لا تُلغي العبارةَ عندَ الخادم، فـ`DROP` قد يتمُّ بعدَها. وبينَ الفحصِ بالـ`oid` والحذفِ بالاسمِ نافذةٌ قائمةٌ منذُ
+ * `WL-627` (‏إعادةُ المراجعة C، I-1): القفلُ الاستشاريُّ يستبعدُ الاستعاداتِ الأخرى وحدَها.
  * @param {import('pg').PoolClient} admin
  * @param {string} database
  * @param {string} oid
  */
 async function dropCreatedTarget(admin, database, oid) {
-  const still = await admin.query(
-    'SELECT 1 FROM pg_database WHERE datname = $1 AND oid = $2::oid',
-    [database, oid],
-  );
+  const deadline = performance.now() + DROP_CREATED_TIMEOUT_MS;
+  /** @param {string} text @param {unknown[]} [values] */
+  const bounded = (text, values = []) => {
+    const left = Math.floor(deadline - performance.now());
+    if (left <= 0) {
+      return Promise.reject(new Error(`انقضت ميزانيّةُ الحذف (${DROP_CREATED_TIMEOUT_MS} ms)`));
+    }
+    return admin.query(
+      /** @type {import('pg').QueryConfig} */ (
+        /** @type {unknown} */ ({ text, values, query_timeout: left })
+      ),
+    );
+  };
+  const still = await bounded('SELECT 1 FROM pg_database WHERE datname = $1 AND oid = $2::oid', [
+    database,
+    oid,
+  ]);
   if ((still.rowCount ?? 0) === 0) return;
-  await admin.query(`DROP DATABASE IF EXISTS ${quoteIdent(database)}`);
+  await bounded(`DROP DATABASE IF EXISTS ${quoteIdent(database)}`);
 }
 
 /**
@@ -751,6 +887,8 @@ async function restoreInOneTransaction(options, targetUrl, verified, tools) {
     ['keepalives_interval', '5'],
     ['keepalives_count', '3'],
     ['tcp_user_timeout', String(TCP_USER_TIMEOUT_MS)],
+    // ‏`WL-637` (‏مراجعةُ A، F6): حدُّ الاتّصالِ نفسُه لجلسةِ psql (‏libpq بالثواني، أدناه 2).
+    ['connect_timeout', String(Math.max(2, Math.ceil(CONNECT_TIMEOUT_MS / 1000)))],
   ])) {
     if (!sessionUrl.searchParams.has(key)) sessionUrl.searchParams.set(key, value);
   }
@@ -774,8 +912,7 @@ async function restoreInOneTransaction(options, targetUrl, verified, tools) {
     session.write(
       '\\set VERBOSITY verbose\nSET client_min_messages = warning;\n' +
         `SET idle_in_transaction_session_timeout = '${IDLE_TX_TIMEOUT_MS}ms';\n` +
-        `SET tcp_keepalives_idle = 10;\nSET tcp_keepalives_interval = 5;\nSET tcp_keepalives_count = 3;\n` +
-        `SET tcp_user_timeout = ${TCP_USER_TIMEOUT_MS};\n`,
+        SERVER_TCP_LIMITS.map((statement) => `${statement};\n`).join(''),
     );
     await session.mark('BEGIN');
     const ident = await session.mark(null, `pg_catalog.pg_current_xact_id()::text`);
@@ -825,7 +962,38 @@ async function restoreInOneTransaction(options, targetUrl, verified, tools) {
       restoreProcess.stdout.resume();
       restoreProcess.kill('SIGKILL');
     });
+    // ‏`WL-637`: حارسُ توقّفِ الضخّ (‏انظرْ `PUMP_STALL_TIMEOUT_MS`).
+    // ‏ساعةٌ رتيبة (‏مراجعةُ A F3 / B B5): قفزةُ ساعةِ الجدارِ لا تقتلُ ضخّاً سليماً.
+    let lastProgress = performance.now();
+    /** @type {number | null} */
+    let stalledMs = null;
+    const markProgress = () => {
+      lastProgress = performance.now();
+    };
+    restoreProcess.stdout.on('data', markProgress);
+    child.stdin.on('drain', markProgress);
+    const stallWatch = setInterval(
+      () => {
+        const idle = Math.round(performance.now() - lastProgress);
+        if (child.stdin.writableNeedDrain || idle < PUMP_STALL_TIMEOUT_MS) return;
+        stalledMs = idle;
+        clearInterval(stallWatch);
+        // ‏psql أوّلاً: لا يُنهي COPY بما وصلَ ولا يُرسِلُ شيئاً بعدَه؛ ثمّ `pg_restore`.
+        child.kill('SIGKILL');
+        restoreProcess.kill('SIGKILL');
+      },
+      Math.min(1_000, PUMP_STALL_TIMEOUT_MS),
+    );
     const restoreCode = /** @type {number} */ (await restoreExit);
+    clearInterval(stallWatch);
+    restoreProcess.stdout.off('data', markProgress);
+    child.stdin.off('drain', markProgress);
+    if (stalledMs !== null) {
+      throw new RestoreError(
+        RESTORE_ERRORS.COMMAND_FAILED,
+        `توقّفَ خرجُ pg_restore ${stalledMs} ms (‏حدُّ التوقّف ${PUMP_STALL_TIMEOUT_MS} ms) وpsql ينتظرُ المزيد — قُتِلا بلا COMMIT: الهدفُ كما كان.`,
+      );
+    }
     if (!session.alive) throw session.failure();
     if (restoreCode !== 0) {
       throw new RestoreError(

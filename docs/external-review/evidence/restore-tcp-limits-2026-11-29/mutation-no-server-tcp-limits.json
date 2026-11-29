@@ -1,0 +1,99 @@
+{
+  "args": {
+    "rows": 300000,
+    "scenarios": [
+      "blackhole-pump"
+    ],
+    "env": {
+      "RESTORE_TCP_USER_TIMEOUT_MS": "10000"
+    },
+    "deadline": 240,
+    "out": "/tmp/h/probe/mut-noserver",
+    "repeats": 1
+  },
+  "env": {
+    "node": "v20.20.2",
+    "kernel": "6.1.155",
+    "cpus": 2,
+    "memGB": 8,
+    "loadavg": [
+      0.03,
+      0.25,
+      0.64
+    ],
+    "sysctl": {
+      "tcp_keepalive_time": "7200",
+      "tcp_keepalive_intvl": "75",
+      "tcp_keepalive_probes": "9",
+      "tcp_retries2": "15",
+      "tcp_syn_retries": "6"
+    },
+    "psql": "psql (PostgreSQL) 18.7 (Ubuntu 18.7-1.pgdg26.04+5)",
+    "server": {
+      "v": "PostgreSQL 18.7 (Ubuntu 18.7-1.pgdg26.04+5) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0, 64-bit",
+      "ki": "7200",
+      "ut": "0"
+    }
+  },
+  "results": [
+    {
+      "scenario": "blackhole-pump",
+      "rep": 1,
+      "env": {
+        "RESTORE_TCP_USER_TIMEOUT_MS": "10000"
+      },
+      "hung": false,
+      "toolExitCode": 1,
+      "toolExitSignal": null,
+      "toolMsFromFault": 20428,
+      "serverRestoreBackendGoneMsFromFault": 15209,
+      "serverAdvisoryLockReleasedMsFromFault": null,
+      "stderrTail": "\tbefore or while processing the request.\ninvalid socket\nconnection to server was lost) — لا COMMIT: الهدفُ كما كان.",
+      "stdoutHasOk": false,
+      "targetUnchanged": true,
+      "before": "1500:5e930430e014f810d30f25ca7a2a4548",
+      "after": "1500:5e930430e014f810d30f25ca7a2a4548",
+      "afterBlackholeOffView": {
+        "restore": [],
+        "lock": [
+          {
+            "pid": 21994,
+            "state": "idle",
+            "ca": "127.0.0.1/32"
+          }
+        ]
+      },
+      "timeline": [
+        {
+          "t": 0,
+          "ev": "tool-start"
+        },
+        {
+          "t": 311,
+          "ev": "copy-seen",
+          "pid": 21996,
+          "q": "COPY state.laws (id, title, body, status, version, enacted_b"
+        },
+        {
+          "t": 336,
+          "ev": "fault",
+          "kind": "blackhole"
+        },
+        {
+          "t": 15546,
+          "ev": "server-restore-backend-gone"
+        },
+        {
+          "t": 20764,
+          "ev": "tool-exit",
+          "code": 1,
+          "signal": null
+        },
+        {
+          "t": 240135,
+          "ev": "blackhole-off"
+        }
+      ]
+    }
+  ]
+}
