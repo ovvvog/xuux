@@ -534,6 +534,11 @@ export function defineSilentSkipMatrix(op) {
 
         // ‏═══ الاعتمادُ وجلساتُه — يبدأُ الإيجارُ هنا (‏5 ث) ═══
         const SWEEP = SCENARIOS.length;
+        // دورُ الاعتمادِ يُنشأُ بـ`CONNECTION LIMIT 16` (‏0025:170)؛ سيناريو إضافيٌّ يُجاوزُه فيُفشِلُ الإقلاعَ بلا تشخيص.
+        assert.ok(
+          SCENARIOS.length + 1 <= 16,
+          `جلساتُ المصفوفة ${SCENARIOS.length + 1} > حدِّ الدور 16`,
+        );
         const w = await h.boot('alpha', { sessions: SCENARIOS.length + 1 });
         const role = String(w.credential.role_name);
         const expRows = (
@@ -837,7 +842,8 @@ export function defineSilentSkipMatrix(op) {
           'ما نجحَ داخلَ النافذةِ ≠ ما يملكُ العاملُ كتابتَه',
         );
         assert.ok(
-          [...allowedIn].filter((r) => !r.startsWith('state.l75m_')).length > 0,
+          [...allowedIn].filter((r) => !r.startsWith('state.l75m_') && r !== 'state.fence_probe')
+            .length > 0,
           'لا علاقةَ دولةٍ حقيقيّةٌ قابلةٌ للكتابةِ في المسح',
         );
         for (const s of SCENARIOS)
@@ -872,7 +878,9 @@ export function defineSilentSkipMatrix(op) {
         t_note(`WL-638-${op}-sweep`, {
           relations: ctx.sweepOut.length,
           writable: allowedIn.size,
-          writableStateRelations: [...allowedIn].filter((r) => !r.startsWith('state.l75m_')).length,
+          writableStateRelations: [...allowedIn].filter(
+            (r) => !r.startsWith('state.l75m_') && r !== 'state.fence_probe',
+          ).length,
           rejectedAfterExpiry: ctx.sweepOut.filter((r) => !r.ok).length,
         });
       });
