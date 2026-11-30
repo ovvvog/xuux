@@ -326,15 +326,33 @@ test(
       await other.query('SELECT pg_advisory_unlock_all()');
       await lock(mine, `${name}_x`);
       await assert.rejects(assertTargetLock(mine, name), lost, 'قفلُ اسمٍ آخرَ أجاز');
-      // ‏اسمٌ تجزئتُه سالبةٌ وموجبة: ترميزُ `objid` (‏int4 ⇒ oid) يطابقُ في الحالتين.
-      for (const n of [name, 'a', 'b', 'state', 'postgres']) {
+      // ‏قفلٌ بصنفٍ آخر، وقفلٌ بالصيغةِ ذاتِ المفتاحِ الواحد (‏bigint ⇒ objsubid = 1) بالقيمتينِ نفسَيهما: لا يُجيزان.
+      await mine.query('SELECT pg_advisory_lock($1, hashtext($2))', [LOCK_CLASS + 1, name]);
+      await assert.rejects(assertTargetLock(mine, name), lost, 'قفلُ صنفٍ آخرَ أجاز');
+      await mine.query('SELECT pg_advisory_unlock_all()');
+      await mine.query(
+        'SELECT pg_advisory_lock(($1::bigint << 32) | (hashtext($2)::bigint & 4294967295))',
+        [LOCK_CLASS, name],
+      );
+      await assert.rejects(assertTargetLock(mine, name), lost, 'قفلُ المفتاحِ الواحدِ أجاز');
+      await mine.query('SELECT pg_advisory_unlock_all()');
+      // ‏أسماءٌ خاصّةٌ بهذه العمليّة (‏لا 'state' ولا 'postgres' فلا تصطدمُ بقفلِ استعادةٍ حقيقيّة) تجزئتُها سالبةٌ وموجبة:
+      // ‏أوّلُ اسمٍ سالبٍ وأوّلُ موجبٍ من سلسلةٍ حتميّة.
+      const picked = await mine.query(
+        `SELECT (array_agg(n ORDER BY i) FILTER (WHERE hashtext(n) < 0))[1] AS neg,
+                (array_agg(n ORDER BY i) FILTER (WHERE hashtext(n) >= 0))[1] AS pos
+           FROM (SELECT i, $1 || '_s' || i AS n FROM generate_series(0, 63) i) q`,
+        [name],
+      );
+      const sample = [name, picked.rows[0].neg, picked.rows[0].pos];
+      for (const n of sample) {
         await lock(mine, n);
         await assertTargetLock(mine, n);
       }
       const signs = await mine.query(
         `SELECT bool_or(hashtext(n) < 0) AS neg, bool_or(hashtext(n) >= 0) AS pos
            FROM unnest($1::text[]) n`,
-        [[name, 'a', 'b', 'state', 'postgres']],
+        [sample],
       );
       assert.deepEqual(signs.rows[0], { neg: true, pos: true }, 'العيّنةُ لا تغطّي الإشارتين');
       await mine.query('SELECT pg_advisory_unlock_all()');
