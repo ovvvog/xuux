@@ -93,42 +93,49 @@ const ORIGINAL = [R1, R2, R3];
 const SCENARIOS = /** @type {const} */ ([
   {
     id: 'S1',
+    matched: 3,
     what: 'الإيجارُ صالحٌ عندَ البدءِ وينقضي قبلَ معالجةِ أيِّ صفّ',
     gate: 'stmt',
     where: 'true',
   },
   {
     id: 'S2',
+    matched: 3,
     what: 'صفوفٌ متعدّدة: الأوّلُ يُعالَجُ داخلَ النافذةِ والثاني بعدَ الانقضاء (‏والثالثُ بعدَه)',
     gate: 'row:2',
     where: 'true',
   },
   {
     id: 'S3',
+    matched: 3,
     what: 'صفوفٌ متعدّدة: آخرُ صفٍّ وحدَه يُعالَجُ بعدَ الانقضاء (‏لا صفَّ بعدَه يُفحَص)',
     gate: 'row:3',
     where: 'true',
   },
   {
     id: 'S4',
+    matched: 3,
     what: 'كلُّ الصفوفِ طُبِّقت داخلَ النافذةِ والعبارةُ تنتهي بعدَ الانقضاء',
     gate: 'after:1',
     where: 'true',
   },
   {
     id: 'S5',
+    matched: 3,
     what: 'الانقضاءُ أثناءَ انتظارِ قفلِ صفٍّ (‏المُمسِكُ يلتزمُ بلا تغيير)',
     lock: 'hold',
     where: 'true',
   },
   {
     id: 'S6',
+    matched: 3,
     what: 'الانقضاءُ أثناءَ انتظارِ قفلِ صفٍّ (‏المُمسِكُ يُغيِّرُ الصفَّ ⇒ EvalPlanQual)',
     lock: 'modify',
     where: 'true',
   },
   {
     id: 'S5N',
+    matched: 3,
     what: 'كـS5 على جدولٍ بلا زنادِ صفّ (‏مسارُ ExecUpdate/ExecDelete المباشر: القفلُ في table_tuple_*)',
     lock: 'hold',
     bare: true,
@@ -136,6 +143,7 @@ const SCENARIOS = /** @type {const} */ ([
   },
   {
     id: 'S6N',
+    matched: 3,
     what: 'كـS6 على جدولٍ بلا زنادِ صفّ (‏EvalPlanQual في المسارِ المباشر)',
     lock: 'modify',
     bare: true,
@@ -143,12 +151,14 @@ const SCENARIOS = /** @type {const} */ ([
   },
   {
     id: 'S7',
+    matched: 3,
     what: 'العبارةُ اكتملت داخلَ النافذةِ والانقضاءُ قبلَ COMMIT',
     late: 'commit',
     where: 'true',
   },
   {
     id: 'S8',
+    matched: 2,
     what: 'التراجعُ: عبارةٌ سابقةٌ ناجحةٌ في المعاملةِ نفسِها تسقطُ مع العبارةِ المرفوضة',
     late: 'rollback',
     gate: 'stmt',
@@ -156,6 +166,7 @@ const SCENARIOS = /** @type {const} */ ([
   },
   {
     id: 'S9',
+    matched: 2,
     what: 'نقطةُ حفظ: العاملُ يلتقطُ الرفضَ بـROLLBACK TO SAVEPOINT ثمّ يلتزمُ ما قبلَها',
     late: 'savepoint',
     gate: 'stmt',
@@ -163,14 +174,23 @@ const SCENARIOS = /** @type {const} */ ([
   },
   {
     id: 'S10',
+    matched: 0,
     what: 'لا صفوف: عبارةٌ لا تطابقُ شيئاً تبدأُ داخلَ النافذةِ وتنتهي بعدَ الانقضاء',
     gate: 'stmt',
     where: 'id < 0',
   },
   {
     id: 'S11',
+    matched: 3,
     what: 'صفوفٌ غيرُ مسموحٍ بتعديلِها: جدولٌ للعاملِ عليه SELECT وحدَه (‏داخلَ النافذة)',
     ro: true,
+    where: 'true',
+  },
+  {
+    id: 'S12',
+    matched: 3,
+    what: 'معاملةٌ فُتِحت داخلَ النافذةِ وعبارتُها الأولى بعدَ الانقضاء (‏transaction_timestamp داخلَ النافذة)',
+    late: 'stmt',
     where: 'true',
   },
 ]);
@@ -259,6 +279,12 @@ const EXPECT = {
       final: ORIGINAL,
       why: 'لا امتيازَ UPDATE ⇒ رفضٌ صريحٌ لا صفرٌ صامت',
     },
+    S12: {
+      result: { ok: false, code: 'XF009', source: 'guard' },
+      commit: 'ROLLBACK',
+      final: ORIGINAL,
+      why: 'xf_guard (‏guard_write قبلَ العبارة) يرفضُ قبلَ أيِّ صفّ؛ وبلا حارسِ البدءِ يبلغُ USING صفّاً فتُطلِقُ window_breach (‏transaction_timestamp داخلَ النافذة) ⇒ breach لا guard',
+    },
   },
   DELETE: {
     S1: {
@@ -338,6 +364,12 @@ const EXPECT = {
       commit: 'ROLLBACK',
       final: ORIGINAL,
       why: 'لا امتيازَ DELETE ⇒ رفضٌ صريحٌ لا صفرٌ صامت',
+    },
+    S12: {
+      result: { ok: false, code: 'XF009', source: 'guard' },
+      commit: 'ROLLBACK',
+      final: ORIGINAL,
+      why: 'xf_guard يرفضُ قبلَ أيِّ صفّ؛ وبلا حارسِ البدءِ ⇒ window_breach على الصفِّ الأوّل (‏breach لا guard)',
     },
   },
 };
@@ -428,6 +460,8 @@ export function defineSilentSkipMatrix(op) {
           `CREATE FUNCTION state.l75m_stmt() RETURNS trigger LANGUAGE plpgsql AS $f$
            DECLARE g text[] := string_to_array(coalesce(current_setting('l75m.gate', true), ''), ':');
            BEGIN
+             -- ‏xf_guard_zz_l75m يُطلَقُ بعدَ xf_guard (‏ترتيبُ الأسماء): الإشعارُ يعني أنّ حارسَ البدءِ لم يرفض.
+             RAISE NOTICE 'l75m stmt % 0 %', TG_OP, state.l75m_ms();
              IF g[1] = 'stmt' THEN PERFORM state.l75m_gate(g[3]::bigint); END IF;
              RETURN NULL;
            END $f$`,
@@ -490,14 +524,21 @@ export function defineSilentSkipMatrix(op) {
           await h.db.pool.query(
             `SELECT pr.schema_name AS s, pr.rel_name AS r, pr.relid::oid AS oid, pr.relkind AS k,
                     (SELECT quote_ident(a.attname) FROM pg_attribute a WHERE a.attrelid = pr.relid AND a.attnum > 0
-                       AND NOT a.attisdropped AND a.attgenerated = '' AND a.attidentity <> 'a' ORDER BY a.attnum LIMIT 1) AS col
+                       AND NOT a.attisdropped AND a.attgenerated = '' AND a.attidentity <> 'a' ORDER BY a.attnum LIMIT 1) AS col,
+                    has_table_privilege('xuux_worker', pr.relid, $1) AS writable
                FROM fence.protected_relations() pr
               WHERE pr.relkind IN ('r', 'p') ORDER BY 1, 2`,
+            [op],
           )
         ).rows;
 
         // ‏═══ الاعتمادُ وجلساتُه — يبدأُ الإيجارُ هنا (‏5 ث) ═══
         const SWEEP = SCENARIOS.length;
+        // دورُ الاعتمادِ يُنشأُ بـ`CONNECTION LIMIT 16` (‏0025:170)؛ سيناريو إضافيٌّ يُجاوزُه فيُفشِلُ الإقلاعَ بلا تشخيص.
+        assert.ok(
+          SCENARIOS.length + 1 <= 16,
+          `جلساتُ المصفوفة ${SCENARIOS.length + 1} > حدِّ الدور 16`,
+        );
         const w = await h.boot('alpha', { sessions: SCENARIOS.length + 1 });
         const role = String(w.credential.role_name);
         const expRows = (
@@ -516,7 +557,7 @@ export function defineSilentSkipMatrix(op) {
         const notes = clients.map(() => []);
         clients.forEach((c, i) =>
           c.on('notice', (n) => {
-            const m = /^l75m (gate-enter|gate-exit|row) (?:(\w+) )?(\S+) (\S+)$/.exec(
+            const m = /^l75m (gate-enter|gate-exit|row|stmt) (?:(\w+) )?(\S+) (\S+)$/.exec(
               String(n.message),
             );
             if (m === null) return;
@@ -565,6 +606,11 @@ export function defineSilentSkipMatrix(op) {
               `${kind}:${n ?? 0}:${keyOf(i)}`,
             ]);
           }
+          // ‏S12: المعاملةُ مفتوحةٌ هنا (‏transaction_timestamp داخلَ النافذة)، والعبارةُ بعدَ الانقضاء أدناه.
+          if ('late' in s && s.late === 'stmt') {
+            await c.query('SELECT 1');
+            continue;
+          }
           startedAt.set(s.id, await dbNow());
           pending.set(s.id, run(c, opSql(op, t, s.where)));
         }
@@ -609,7 +655,8 @@ export function defineSilentSkipMatrix(op) {
               4000,
               `${s.id}: العبارةُ لم تنتظر قفلَ الصفّ`,
             );
-          else results.set(s.id, { result: await pending.get(s.id) });
+          else if (!('late' in s && s.late === 'stmt'))
+            results.set(s.id, { result: await pending.get(s.id) });
         }
         const blockedAt = await dbNow();
         assert.ok(
@@ -633,6 +680,10 @@ export function defineSilentSkipMatrix(op) {
         for (let i = 0; i < SCENARIOS.length; i++) {
           const s = at(SCENARIOS, i);
           const c = at(clients, i);
+          if ('late' in s && s.late === 'stmt') {
+            startedAt.set(s.id, await dbNow());
+            pending.set(s.id, run(c, opSql(op, tableOf(s.id), s.where)));
+          }
           const r = results.get(s.id) ?? { result: await pending.get(s.id) };
           if ('late' in s && s.late === 'savepoint' && r.result.ok === false)
             await c.query('ROLLBACK TO SAVEPOINT l75m').catch(() => {});
@@ -657,15 +708,20 @@ export function defineSilentSkipMatrix(op) {
               : `DELETE FROM ${q} WHERE false`;
           ctx.sweepOut.push({ rel: `${r.s}.${r.r}`, sql, ...(await run(sw, sql)) });
         }
-        // ‏عبارةٌ جديدةٌ بعدَ الانقضاءِ على جدولٍ فيه صفوفٌ وزنادُ صفّ: تُرفَضُ بـXF009/guard ولا يُلمَسُ صفّ. ‏ملاحظةُ طفرة (‏WL-638):
-        // ‏حذفُ xf_guard وحدَه طفرةٌ مكافئةٌ هنا — window_breach تُعيدُ false لعبارةٍ بدأت بعدَ النافذة فيُصفّي USING الصفوف،
-        // ‏وxf_guard_end يرفضُ العبارةَ بالرسالةِ نفسِها؛ فحارسُ البدءِ لـUPDATE/DELETE دفاعٌ متراكبٌ لا يُرى أثرُه منفرداً.
+        // ‏عبارةٌ جديدةٌ بعدَ الانقضاءِ على جدولٍ فيه صفوفٌ وزنادُ صفّ: تُرفَضُ بـXF009/guard ولا يُلمَسُ صفّ، ولا يُطلَقُ
+        // ‏زنادُ عبارةٍ بعدَ xf_guard (‏stmtTriggers = 0). هنا المعاملةُ نفسُها بدأت بعدَ الانقضاء (‏جلسةُ المسحِ بلا BEGIN)، فبلا حارسِ
+        // ‏البدءِ تُعيدُ window_breach ‏false (‏transaction_timestamp بعدَ النافذة، 0038) ويرفضُ xf_guard_end بالرسالةِ نفسِها — فيقتلُ
+        // ‏طفرةَ no-start-guard هنا تأكيدُ stmtTriggers، وفي S12 تأكيدُ المصدر (‏مراجعةُ WL-638، D1).
         const swNotes = at(notes, SWEEP);
         const mark = swNotes.length;
         const fresh = await run(sw, opSql(op, tableOf('S10'), 'true'));
         const freshTouched = swNotes.slice(mark).filter((n) => n.kind === 'row').length;
+        const freshStmt = swNotes.slice(mark).filter((n) => n.kind === 'stmt').length;
         const freshFinal = await finalRows(tableOf('S10'));
-        Object.assign(ctx, { fresh: { ...fresh, rowsTouched: freshTouched }, freshFinal });
+        Object.assign(ctx, {
+          fresh: { ...fresh, rowsTouched: freshTouched, stmtTriggers: freshStmt },
+          freshFinal,
+        });
         t_note(`WL-638-${op}`, {
           mutation: MUTATION || null,
           exp: ctx.exp,
@@ -697,11 +753,20 @@ export function defineSilentSkipMatrix(op) {
             const exit = r.notes.find((/** @type {any} */ n) => n.kind === 'gate-exit');
             assert.ok(enter && enter.t < ctx.exp, `${s.id}: البوّابةُ لم تُدخَل داخلَ النافذة`);
             assert.ok(exit && exit.t > ctx.exp, `${s.id}: البوّابةُ لم تُغادَر بعدَ الانقضاء`);
-            const beforeGate = r.notes.filter(
-              (/** @type {any} */ n) => n.kind === 'row' && n.t < enter.t,
-            );
+            // ‏الترتيبُ بترتيبِ وصولِ الإشعاراتِ على الجلسة (‏حتميّ)، لا بمقارنةِ الطوابع (‏مراجعةُ WL-638، A5).
+            const beforeGate = r.notes
+              .slice(0, r.notes.indexOf(enter))
+              .filter((/** @type {any} */ n) => n.kind === 'row');
+            if (s.gate === 'stmt' && !('late' in s))
+              assert.deepEqual(beforeGate, [], `${s.id}: صفٌّ عولِجَ قبلَ بوّابةِ العبارة`);
             for (const n of beforeGate)
               assert.ok(n.t < ctx.exp, `${s.id}: صفٌّ قبلَ البوّابةِ خارجَ النافذة`);
+            if (String(s.gate).startsWith('after:'))
+              assert.deepEqual(
+                beforeGate.map((/** @type {any} */ n) => n.id),
+                [1, 2, 3],
+                `${s.id}: الصفوفُ الثلاثةُ لم تُعالَج كلُّها قبلَ بوّابةِ AFTER ROW`,
+              );
             if (String(s.gate).startsWith('row:')) {
               const gated = Number(String(s.gate).split(':')[1]);
               assert.deepEqual(
@@ -717,8 +782,21 @@ export function defineSilentSkipMatrix(op) {
               rows.length >= 1 && rows[0].id === 1 && rows[0].t < ctx.exp,
               `${s.id}: الصفُّ 1 لم يُعالَج داخلَ النافذة`,
             );
+            // ‏S5: الصفُّ 2 يبلغُ زنادَه بعدَ انتظارِ القفلِ أي بعدَ الانقضاء (‏S6: يرفضُه EvalPlanQual قبلَ الزناد).
+            if (s.lock === 'hold') {
+              const r2 = rows.find((/** @type {any} */ n) => n.id === 2);
+              assert.ok(r2 && r2.t > ctx.exp, `${s.id}: الصفُّ 2 لم يُعالَج بعدَ الانقضاء`);
+            }
           }
-          if ('late' in s && s.late !== 'commit') {
+          if ('late' in s && s.late === 'stmt') {
+            assert.ok(r.startedAt > ctx.exp, `${s.id}: العبارةُ لم تبدأ بعدَ الانقضاء`);
+            assert.deepEqual(
+              r.notes.filter((/** @type {any} */ n) => n.kind === 'stmt' || n.kind === 'row'),
+              [],
+              `${s.id}: زنادُ عبارةٍ أو صفٍّ أُطلِقَ بعدَ xf_guard — حارسُ البدءِ لم يرفض`,
+            );
+          }
+          if ('late' in s && (s.late === 'rollback' || s.late === 'savepoint')) {
             assert.deepEqual(
               r.pre,
               { ok: true, command: op, rowCount: 1 },
@@ -728,11 +806,16 @@ export function defineSilentSkipMatrix(op) {
           if ('late' in s && s.late === 'commit') {
             assert.ok(r.commitAt > ctx.exp, `${s.id}: COMMIT لم يكن بعدَ الانقضاء`);
           }
+          // ‏الثابتُ المطلوب أوّلاً (‏مراجعةُ WL-638، D3): لا نجاحَ ظاهريٌّ بعددِ صفوفٍ أقلَّ من المطابِق.
+          if (r.result.ok === true)
+            assert.equal(
+              r.result.rowCount,
+              s.matched,
+              `${s.id}: تخطٍّ صامت — ${r.result.command} ${r.result.rowCount} من ${s.matched} مطابِقة`,
+            );
           assert.deepEqual(r.result, e.result, `${s.id}: ${e.why}`);
           assert.equal(r.commit, e.commit, `${s.id}: الالتزام — ${e.why}`);
           assert.deepEqual(r.final, e.final, `${s.id}: الحالةُ الملتزَمة — ${e.why}`);
-          // ‏الثابتُ المطلوب: لا نجاحَ ظاهريٌّ بعددِ صفوفٍ أقلَّ من المطابِق (‏تخطٍّ صامت).
-          if (r.result.ok === true) assert.equal(r.result.rowCount, s.where === 'true' ? 3 : 0);
         });
       }
 
@@ -749,10 +832,26 @@ export function defineSilentSkipMatrix(op) {
           );
         }
         const allowedIn = new Set(ctx.sweepIn.filter((r) => r.ok).map((r) => r.rel));
-        assert.ok(
-          allowedIn.size >= SCENARIOS.length - 1,
-          'العاملُ لا يملكُ الكتابةَ على جداولِ المِسبار',
+        // ‏التغطيةُ مربوطةٌ بامتيازاتِ العاملِ الفعليّة لا بجداولِ المِسبارِ وحدَها (‏مراجعةُ WL-638، A1).
+        assert.deepEqual(
+          [...allowedIn].sort(),
+          ctx.relations
+            .filter((r) => r.writable === true)
+            .map((r) => `${r.s}.${r.r}`)
+            .sort(),
+          'ما نجحَ داخلَ النافذةِ ≠ ما يملكُ العاملُ كتابتَه',
         );
+        assert.ok(
+          [...allowedIn].filter((r) => !r.startsWith('state.l75m_') && r !== 'state.fence_probe')
+            .length > 0,
+          'لا علاقةَ دولةٍ حقيقيّةٌ قابلةٌ للكتابةِ في المسح',
+        );
+        for (const s of SCENARIOS)
+          assert.equal(
+            allowedIn.has(`state.${tableOf(s.id)}`),
+            !('ro' in s && s.ro),
+            `${s.id}: امتيازُ العاملِ على جدولِ المِسبارِ غيرُ المقصود`,
+          );
         for (const r of ctx.sweepOut) {
           assert.notEqual(r.ok, true, `${r.rel}: نجاحٌ بعدَ الانقضاء — ${r.sql}`);
           if (allowedIn.has(r.rel))
@@ -770,14 +869,18 @@ export function defineSilentSkipMatrix(op) {
             code: ctx.fresh.code,
             source: ctx.fresh.source,
             rowsTouched: ctx.fresh.rowsTouched,
+            stmtTriggers: ctx.fresh.stmtTriggers,
           },
-          { ok: false, code: 'XF009', source: 'guard', rowsTouched: 0 },
+          { ok: false, code: 'XF009', source: 'guard', rowsTouched: 0, stmtTriggers: 0 },
           'عبارةٌ تبدأُ بعدَ الانقضاءِ تُرفَضُ من حارسِ البدءِ قبلَ أيِّ صفّ',
         );
         assert.deepEqual(ctx.freshFinal, ORIGINAL);
         t_note(`WL-638-${op}-sweep`, {
           relations: ctx.sweepOut.length,
           writable: allowedIn.size,
+          writableStateRelations: [...allowedIn].filter(
+            (r) => !r.startsWith('state.l75m_') && r !== 'state.fence_probe',
+          ).length,
           rejectedAfterExpiry: ctx.sweepOut.filter((r) => !r.ok).length,
         });
       });
