@@ -979,9 +979,13 @@ function installSignalCleanup() {
           /* خرجت */
         }
       }
-      cleanupLiveSnapshots();
+      const leftover = cleanupLiveSnapshots();
+      const wiped =
+        leftover.length === 0
+          ? 'ومُحيَت نسخةُ الأرشيفِ المؤقّتة.'
+          : `⚠ ولم تُمحَ نسخةُ الأرشيفِ المؤقّتة (‏بياناتُ الدولة) — احذفْها يدوياً: ${leftover.join(' ')}.`;
       console.error(
-        `⛔ [RESTORE_INTERRUPTED] ${signal}: أُوقِفَت الاستعادةُ ومُحيَت نسخةُ الأرشيفِ المؤقّتة. إن كانَ COMMIT أُرسِلَ قبلَ الإشارةِ فالخادمُ هو من يحسمُ نتيجتَه — افحصِ الهدفَ قبلَ إعادةِ المحاولة.`,
+        `⛔ [RESTORE_INTERRUPTED] ${signal}: أُوقِفَت الاستعادةُ ${wiped} إن كانَ COMMIT أُرسِلَ قبلَ الإشارةِ فالخادمُ هو من يحسمُ نتيجتَه — افحصِ الهدفَ قبلَ إعادةِ المحاولة.`,
       );
       process.exit(code);
     });

@@ -40,6 +40,8 @@ const B1_STEP_MS = 20_000;
 const B1_DROP_MS = 2_000;
 // ‏نقطةُ انقسامِ B1 (‏`WL-643`): سياسةٌ متأخّرةٌ في الخرج، بعدَها ≈ 2.4 KB؛ والسقفُ أدنى بكثيرٍ من سعةِ المخازن.
 const B1_STALL_PATTERN = 'CREATE POLICY xf_read ON state.royal_reports';
+// ‏السقف: سعةُ المخازنِ بينَ pg_restore و psql ≈ 144 KB (‏أنبوبٌ 64 KB + مخزنُ Node 16 KB + أنبوبُ psql 64 KB، تقديرُ مراجعةِ #653)،
+// وقد تعلّقَ الانقسامُ عندَ ≈ 142–148 KB باقيةٍ بنسبة ≈ 1/10؛ 16 KB أدنى بنحوِ تسعةِ أضعاف.
 const B1_MAX_TAIL_BYTES = 16_384;
 const LIMITS_ENV = {
   RESTORE_IDLE_TX_TIMEOUT_MS: '3000',
@@ -77,8 +79,9 @@ for (const [signal, code] of /** @type {const} */ ([
 /**
  * @param {string[]} args
  * @param {Record<string, string>} env
+ * @param {number} [deadlineMs]
  */
-function runCli(args, env) {
+function runCli(args, env, deadlineMs = CLI_DEADLINE_MS) {
   // ‏مجموعةُ عمليّاتٍ مستقلّة (‏مراجعةُ A، F7): عندَ الحدِّ يُقتَلُ psql و`pg_restore` المُغلَّفُ معها، لا الأداةُ وحدَها.
   const child = spawn(process.execPath, [CLI, ...args], {
     env: { ...process.env, ...env },
@@ -110,7 +113,7 @@ function runCli(args, env) {
     const timer = setTimeout(() => {
       hung = true;
       killGroup();
-    }, CLI_DEADLINE_MS);
+    }, deadlineMs);
     timer.unref();
     child.on('error', reject);
     child.on('close', (code) => {
@@ -288,6 +291,63 @@ test(
       } finally {
         await check.end();
       }
+    } finally {
+      await proxy.close();
+      const admin = new pg.Client({ connectionString: l78AdminUrl() });
+      await admin.connect();
+      try {
+        await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+      } finally {
+        await admin.end();
+      }
+      await fixture.cleanup();
+    }
+  },
+);
+
+test(
+  'WL-643 (مراجعة #653، 1) توصيفُ فجوةِ الضخّ (‏قرارُ مالك، WL-640): ضغطٌ راجعٌ + خادمٌ لا يردّ ⇒ لا حدَّ — الأداةُ حيّةٌ بعدَ حدَّي الخطوةِ والتوقّفِ معاً',
+  { skip: skipWithoutDatabase, timeout: 110_000 },
+  async () => {
+    // ‏هذا يُوصِّفُ **الحالَ القائم** لا السلوكَ المرغوب: لو صارَ للضخِّ حدٌّ (‏قرارُ المالك) فيُحدَّثُ هذا الاختبارُ و`WL-640` معاً.
+    // ‏المُغلَّفُ: خرجُ pg_restore الحقيقيُّ ثمّ ≈ 4 MB من تعليقاتِ SQL ⇒ أكبرُ بكثيرٍ من سعةِ المخازنِ (‏≈ 144 KB)؛ والانقسامُ في سياسةٍ متأخّرة.
+    const { fixture, dump } = await productionSource('l78bp');
+    const name = `l78bp_${process.pid}_${Date.now()}`;
+    const proxy = await startFaultProxy({
+      host: '127.0.0.1',
+      port: Number(new URL(l78AdminUrl()).port || 5432),
+    });
+    try {
+      const tool = wrappedRestoreTool(
+        fixture.dir,
+        `"$REAL" "$@"\nyes '-- WL-643 pad 0000000000000000000000000000000000000000000000000000000000000000000000' | head -n 50000`,
+      );
+      let fired = false;
+      void proxy.severOn(B1_STALL_PATTERN, { mode: 'stall', thenStallAll: true }).then(() => {
+        fired = true;
+      });
+      const url = new URL(proxy.urlFor(l78AdminUrl()));
+      url.searchParams.set('sslmode', 'disable');
+      const r = await runCli(
+        [dump, '--database', name, '--force'],
+        {
+          DATABASE_URL: url.toString(),
+          PG_RESTORE: tool,
+          ...LIMITS_ENV,
+          RESTORE_STEP_TIMEOUT_MS: '8000',
+          RESTORE_DROP_TIMEOUT_MS: String(B1_DROP_MS),
+          RESTORE_PUMP_STALL_TIMEOUT_MS: '3000',
+        },
+        // ‏ضعفا حدِّ الخطوةِ وأكثرُ — لو كانَ ثمّةَ حدٌّ لخرجَت.
+        20_000,
+      );
+      assert.ok(fired, `الانقسامُ لم يقع:\n${r.stdout}\n${r.stderr}`);
+      assert.equal(
+        r.hung,
+        true,
+        'الأداةُ خرجت بحدٍّ مع ضغطٍ راجعٍ — يبدو أنّ فجوةَ الضخِّ (‏WL-640) عولجَت: حدِّثْ هذا الاختبارَ ووثيقةَ القرار.\n' +
+          `${r.stdout}\n${r.stderr}`,
+      );
     } finally {
       await proxy.close();
       const admin = new pg.Client({ connectionString: l78AdminUrl() });

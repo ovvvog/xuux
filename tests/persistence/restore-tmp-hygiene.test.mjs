@@ -21,7 +21,9 @@ import pg from 'pg';
 import {
   SNAPSHOT_DIR_PREFIX,
   SNAPSHOT_OWNER_FILE,
+  cleanupLiveSnapshots,
   createBackup,
+  snapshotVerifiedArchive,
   sweepStaleSnapshots,
 } from '../../scripts/backup.mjs';
 import { skipWithoutDatabase } from '../helpers/pg.mjs';
@@ -103,6 +105,34 @@ test('WL-643 الكنس: يحذفُ مجلّدَ مالكٍ ميّتٍ وحدَ�
     assert.equal(fs.existsSync(kept), true, `حُذِفَ ما لا يجوزُ حذفُه: ${kept}`);
   }
   assert.equal(fs.readFileSync(path.join(outside, 'precious.txt'), 'utf8'), 'بيانُ مستخدم');
+});
+
+test('WL-643 الكنس (مراجعة #653، 9): مالكٌ من مضيفٍ أو فضاءِ عمليّاتٍ آخر لا يُحكَمُ بموتِه — يُترَك', () => {
+  const root = privateTmp('hostid');
+  const boot = (() => {
+    try {
+      return fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim();
+    } catch {
+      return null;
+    }
+  })();
+  if (boot === null) return; // ‏بلا /proc لا هويّةَ مضيف: الحالةُ غيرُ قابلةٍ للقياسِ هنا.
+  const pidns = fs.readlinkSync('/proc/self/ns/pid');
+  const otherBoot = fakeSnapshot(
+    root,
+    { pid: deadPid(), start: null, boot: 'other-boot', pidns },
+    'Boot01',
+  );
+  const otherNs = fakeSnapshot(
+    root,
+    { pid: deadPid(), start: null, boot, pidns: 'pid:[1]' },
+    'Pidns1',
+  );
+  const same = fakeSnapshot(root, { pid: deadPid(), start: null, boot, pidns }, 'Same01');
+  assert.deepEqual(sweepStaleSnapshots(root), ['xuux-restore-Same01']);
+  assert.equal(fs.existsSync(otherBoot), true, 'مالكٌ من إقلاعٍ آخرَ حُذِف');
+  assert.equal(fs.existsSync(otherNs), true, 'مالكٌ من فضاءِ pid آخرَ حُذِف');
+  assert.equal(fs.existsSync(same), false);
 });
 
 test('WL-643 الكنس: جذرٌ غيرُ موجودٍ لا يرفعُ استثناءً', () => {
@@ -348,6 +378,33 @@ test(
       await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`).catch(() => undefined);
       await admin.end();
       await busy.drop();
+      await fixture.cleanup();
+    }
+  },
+);
+
+test(
+  'WL-643 (مراجعة #653، 4): تعذّرُ محوِ النسخةِ يُعلَنُ — cleanupLiveSnapshots تُعيدُ المجلّدَ الباقي ولا تدّعي المحو',
+  { skip: skipWithoutDatabase || process.getuid?.() === 0, timeout: 60_000 },
+  async () => {
+    const { fixture, dump } = await productionSource('l78tmpfail');
+    const tmp = privateTmp('cleanfail');
+    const saved = process.env['TMPDIR'];
+    process.env['TMPDIR'] = tmp;
+    try {
+      const verified = await snapshotVerifiedArchive(dump);
+      assert.equal(snapshots(tmp).length, 1);
+      fs.chmodSync(tmp, 0o500); // ‏لا حذفَ لمدخلةٍ داخلَه ⇒ محوُ المجلّدِ يفشل.
+      const failed = cleanupLiveSnapshots();
+      assert.deepEqual(failed, [path.dirname(verified.archivePath)]);
+      fs.chmodSync(tmp, 0o700);
+      assert.deepEqual(cleanupLiveSnapshots(), [], 'بعدَ إصلاحِ الصلاحيّةِ يُمحى');
+      assert.deepEqual(snapshots(tmp), []);
+    } finally {
+      fs.chmodSync(tmp, 0o700);
+      if (saved === undefined) delete process.env['TMPDIR'];
+      // eslint-disable-next-line require-atomic-updates -- ‏اختبارٌ وحيدُ التنفيذِ؛ يُعيدُ قيمةً قرأها هو.
+      else process.env['TMPDIR'] = saved;
       await fixture.cleanup();
     }
   },

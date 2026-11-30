@@ -914,21 +914,46 @@ export async function verifyBackup(dumpPath) {
 export const SNAPSHOT_DIR_PREFIX = 'xuux-restore-';
 /** علامةُ مالكِ المجلّد داخلَه: `{ pid, start }`. */
 export const SNAPSHOT_OWNER_FILE = '.xuux-owner.json';
-/** @type {Set<() => void>} تنظيفاتُ النسخِ الحيّةِ في هذه العمليّة، لمعالجِ الإشاراتِ. */
-const liveSnapshotCleanups = new Set();
+/** @type {Map<() => void, string>} تنظيفاتُ النسخِ الحيّةِ في هذه العمليّة، لمعالجِ الإشاراتِ. */
+const liveSnapshotCleanups = new Map();
 
 /**
  * يُنظِّفُ كلَّ نسخةٍ خاصّةٍ حيّةٍ في هذه العمليّةِ — لمعالجِ `SIGINT`/`SIGTERM`/`SIGHUP` (‏`finally` لا يجري عندَ الإشارة).
- * @returns {void}
+ * يعيدُ المجلّداتِ التي **تعذّرَ** محوُها (‏مراجعةُ `#653`، 4): ما بقيَ على القرصِ نسخةٌ كاملةٌ من الدولة، فيجبُ أن يُقالَ للمشغِّلِ لا أن يُدّعى المحو.
+ * @returns {string[]} مجلّداتٌ ما زالت موجودةً بعدَ المحاولة
  */
 export function cleanupLiveSnapshots() {
-  for (const cleanup of [...liveSnapshotCleanups]) {
+  /** @type {string[]} */
+  const failed = [];
+  for (const [cleanup, dir] of [...liveSnapshotCleanups]) {
     try {
       cleanup();
     } catch {
-      /* تنظيفٌ بأقصى جهد؛ الكنسُ اللاحقُ يلتقطُ الباقي */
+      /* تنظيفٌ بأقصى جهد؛ يُتحقَّقُ أدناه من النتيجة */
     }
+    if (fs.existsSync(dir)) failed.push(dir);
   }
+  return failed;
+}
+
+/**
+ * هويّةُ المضيفِ/فضاءِ العمليّات: `boot_id` ومعرّفُ فضاءِ pid. عمليّتانِ في فضاءَين مختلفَين (‏حاويتانِ تتشاركانِ `/tmp`)
+ * لا يصحُّ فيهما فحصُ `kill(pid, 0)` — فيُترَكُ المجلّدُ ولا يُكنَس (‏مراجعةُ `#653`، 9). `null` حيثُ لا `/proc`.
+ * @returns {{ boot: string | null, pidns: string | null }}
+ */
+function hostIdentity() {
+  /** @param {() => string} f */
+  const safe = (f) => {
+    try {
+      return f().trim();
+    } catch {
+      return null;
+    }
+  };
+  return {
+    boot: safe(() => fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8')),
+    pidns: safe(() => fs.readlinkSync('/proc/self/ns/pid')),
+  };
 }
 
 /**
@@ -984,12 +1009,19 @@ export function sweepStaleSnapshots(root = os.tmpdir()) {
         const marker = path.join(dir, SNAPSHOT_OWNER_FILE);
         const mst = fs.lstatSync(marker);
         if (!mst.isFile() || (uid !== null && mst.uid !== uid)) continue;
-        const owner = /** @type {{ pid?: unknown, start?: unknown }} */ (
-          JSON.parse(fs.readFileSync(marker, 'utf8'))
-        );
+        const owner =
+          /** @type {{ pid?: unknown, start?: unknown, boot?: unknown, pidns?: unknown }} */ (
+            JSON.parse(fs.readFileSync(marker, 'utf8'))
+          );
         if (typeof owner.pid !== 'number' || !Number.isInteger(owner.pid) || owner.pid <= 0)
           continue;
         if (owner.pid === process.pid) continue;
+        // ‏مالكٌ في مضيفٍ أو فضاءِ عمليّاتٍ آخر: لا نحكمُ بموتِه من هنا.
+        const here = hostIdentity();
+        if (typeof owner.boot === 'string' && here.boot !== null && owner.boot !== here.boot)
+          continue;
+        if (typeof owner.pidns === 'string' && here.pidns !== null && owner.pidns !== here.pidns)
+          continue;
         const start = typeof owner.start === 'string' ? owner.start : null;
         if (ownerAlive(owner.pid, start)) continue;
         fs.rmSync(dir, { recursive: true, force: true });
@@ -1032,15 +1064,19 @@ export async function snapshotVerifiedArchive(dumpPath) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), SNAPSHOT_DIR_PREFIX));
   fs.chmodSync(dir, 0o700);
   const cleanup = () => {
-    liveSnapshotCleanups.delete(cleanup);
     fs.rmSync(dir, { recursive: true, force: true });
+    liveSnapshotCleanups.delete(cleanup); // ‏بعدَ نجاحِ المحو فقط: الفاشلُ يبقى للمحاولةِ التالية
   };
-  liveSnapshotCleanups.add(cleanup);
+  liveSnapshotCleanups.set(cleanup, dir);
   try {
     // ‏علامةُ المالك: تُمكِّنُ كنسَ المجلّدِ لاحقاً إن ماتت العمليّةُ المالكةُ بلا تنظيف، ولا يُكنَسُ بدونِها شيء.
     fs.writeFileSync(
       path.join(dir, SNAPSHOT_OWNER_FILE),
-      JSON.stringify({ pid: process.pid, start: processStartTicks(process.pid) }),
+      JSON.stringify({
+        pid: process.pid,
+        start: processStartTicks(process.pid),
+        ...hostIdentity(),
+      }),
       { flag: 'wx', mode: 0o600 },
     );
     const archivePath = path.join(dir, 'archive.dump');
