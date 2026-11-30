@@ -77,6 +77,7 @@ export const RESTORE_ERRORS = Object.freeze({
   CONTENT_MISMATCH: 'RESTORE_CONTENT_MISMATCH',
   CONTENT_CHECK_FAILED: 'RESTORE_CONTENT_CHECK_FAILED',
   TARGET_BUSY: 'RESTORE_TARGET_BUSY',
+  TARGET_LOCK_LOST: 'RESTORE_TARGET_LOCK_LOST',
   ADMIN_UNREACHABLE: 'RESTORE_ADMIN_UNREACHABLE',
 });
 
@@ -146,6 +147,14 @@ const SERVER_TCP_LIMITS = [
   'SET tcp_keepalives_count = 3',
   `SET tcp_user_timeout = ${TCP_USER_TIMEOUT_MS}`,
 ];
+/**
+ * ‏`WL-641` (‏`LIVE-78`، مراجعةُ `WL-637` الثالثة 1c — مقيس): الجلستانِ ترثانِ إعداداتِ الدورِ والقاعدةِ والعنقود. وصلةُ الإدارةِ
+ * خاملةٌ خارجَ معاملةٍ طوالَ الضخّ، فـ`idle_session_timeout` (‏PG ≥ 14) مضبوطاً لأيٍّ منها **يُنهيها** (‏57P05) ويُحرِّرُ
+ * قفلَ `WL-627` في منتصفِ الاستعادة — قيسَ: ‏`ALTER ROLE … SET idle_session_timeout = '200ms'` ⇒ `FATAL: terminating
+ * connection due to idle-session timeout` لوصلةِ الإدارة، والأداةُ أعلنت `[RESTORE_OK]` وخرجت 0. و`statement_timeout`
+ * موروثاً أقصرَ من حدِّ القفلِ يُحوِّلُ انتظارَ استعادةٍ أخرى `57014` لا `RESTORE_TARGET_BUSY`. حدودُنا للعميلِ قائمةٌ لكلِّ عبارة.
+ */
+const ADMIN_SESSION_NEUTRAL = ['SET idle_session_timeout = 0', 'SET statement_timeout = 0'];
 
 /**
  * نتيجةُ التحقّقِ من المحتوى (‏`WL-606`). `VERIFIED`: بصمةُ المستعادِ طابقت بصمةَ لقطةِ النسخِ ضمنَ
@@ -285,6 +294,43 @@ async function ensureDatabase(admin, database) {
 }
 
 /**
+ * ‏`WL-641`: يُثبِتُ قبلَ `COMMIT` أنّ وصلةَ الإدارةِ حيّةٌ وما تزالُ تُمسِكُ قفلَ `WL-627` (‏كانَ «حتى النهاية» عقداً
+ * غيرَ مفحوص: موتُ الوصلةِ أو إنهاؤها بحدِّ خمولٍ يُحرِّرُه بصمت). يرفعُ `RESTORE_TARGET_LOCK_LOST` فلا يُرسَلُ `COMMIT`.
+ * مُصدَّرةٌ لاختبارِ شرطِها مباشرةً (‏مراجعةُ `WL-641`، S-1: إنهاءُ الوصلةِ لا يختبرُ الشرطَ نفسَه).
+ * @param {import('pg').PoolClient | import('pg').Client} admin
+ * @param {string} database
+ */
+export async function assertTargetLock(admin, database) {
+  /** @type {{ rows: Array<{ held: boolean }> }} */
+  let result;
+  try {
+    result = await admin.query(
+      /** @type {import('pg').QueryConfig} */ (
+        /** @type {unknown} */ ({
+          text: `SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_locks
+            WHERE pid = pg_catalog.pg_backend_pid() AND locktype = 'advisory' AND granted AND objsubid = 2
+              AND classid = $1::bigint::oid
+              AND objid = (pg_catalog.hashtext($2)::bigint & 4294967295)::oid) AS held`,
+          values: [TARGET_LOCK_CLASS, database],
+          query_timeout: STEP_TIMEOUT_MS,
+        })
+      ),
+    );
+  } catch (error) {
+    throw new RestoreError(
+      RESTORE_ERRORS.TARGET_LOCK_LOST,
+      `تعذّرَ التحقّقُ من قفلِ الهدفِ قبلَ COMMIT (${describe(error)}): وصلةُ الإدارةِ فُقِدَت فالحجزُ غيرُ مضمون. لا COMMIT: الهدفُ كما كان.`,
+    );
+  }
+  if (result.rows[0]?.held !== true) {
+    throw new RestoreError(
+      RESTORE_ERRORS.TARGET_LOCK_LOST,
+      `قفلُ الهدفِ ${database} غيرُ ممسوكٍ قبلَ COMMIT: لا COMMIT: الهدفُ كما كان.`,
+    );
+  }
+}
+
+/**
  * ‏`WL-627`: يحجزُ اسمَ الهدفِ لهذه الاستعادةِ وحدَها حتى نهايتِها (‏قفلٌ استشاريٌّ على مستوى الجلسةِ في قاعدةِ
  * الإدارة). استعادتان متزامنتان إلى الاسمِ نفسِه كانتا تُنشئانِ وتحذفانِ قاعدةَ إحداهما الأخرى.
  * @param {import('pg').PoolClient} admin
@@ -293,6 +339,7 @@ async function ensureDatabase(admin, database) {
 async function lockTarget(admin, database) {
   // ‏`WL-637`: حدودُ TCP للخادمِ قبلَ القفل — موتُ هذه الوصلةِ بصمتٍ يُحرِّرُه خلالَ حدِّها لا بعدَ keepalive النظام.
   for (const statement of SERVER_TCP_LIMITS) await admin.query(statement);
+  for (const statement of ADMIN_SESSION_NEUTRAL) await admin.query(statement);
   await admin.query(`SET lock_timeout = '${TARGET_LOCK_TIMEOUT}'`);
   try {
     await admin.query(
@@ -765,6 +812,7 @@ async function restoreVerifiedArchive(options, url, verified) {
         hasFence: toc.hasFence,
         archiveEntries: toc.entries,
         created,
+        assertTargetLock: () => assertTargetLock(admin, options.database),
       });
     } catch (error) {
       // ‏`WL-624`: هدفٌ أنشأته هذه الاستعادةُ ثمّ فشلت ⇒ يُحذَفُ فيعودُ «كما كان» (‏غائباً). ‏`WL-627`: **عندَ فشلٍ
@@ -865,6 +913,38 @@ async function dropCreatedTarget(admin, database, oid) {
 }
 
 /**
+ * عنوانُ جلسةِ psql: عنوانُ الهدفِ وحدودُ الاتّصالِ واسمُ التطبيق.
+ * @param {string} targetUrl
+ * @returns {URL}
+ */
+export function psqlSessionUrl(targetUrl) {
+  const sessionUrl = new URL(targetUrl);
+  // ‏`WL-641`: يُلحَقُ ما ينقصُ بنصِّ الاستعلامِ كما هو، بلا إعادةِ ترميزِه. ‏`URLSearchParams` كانَ يُعيدُ كتابتَه كلَّه
+  // بـ`+` للفراغ وlibpq لا يفكُّ `+` ⇒ `options=-c%20x=y` في `DATABASE_URL` كانَ يُرفَض (‏مقيس:
+  // `unrecognized configuration parameter "+…"`)؛ وإعادةُ كتابتِه بـ`%20` تُفسِدُ `+` حرفيّاً (‏مراجعةُ `WL-641`، N-3).
+  const present = new Set(sessionUrl.searchParams.keys());
+  const extra = /** @type {Array<[string, string]>} */ ([
+    ['application_name', RESTORE_APPLICATION_NAME],
+    ['keepalives', '1'],
+    ['keepalives_idle', '10'],
+    ['keepalives_interval', '5'],
+    ['keepalives_count', '3'],
+    ['tcp_user_timeout', String(TCP_USER_TIMEOUT_MS)],
+    // ‏`WL-637` (‏مراجعةُ A، F6): حدُّ الاتّصالِ نفسُه لجلسةِ psql (‏libpq بالثواني، أدناه 2).
+    ['connect_timeout', String(Math.max(2, Math.ceil(CONNECT_TIMEOUT_MS / 1000)))],
+  ])
+    // ‏اسمُ التطبيقِ يُفرَضُ دائماً (‏به تُرصَدُ الجلسة)؛ والبقيّةُ لا تطغى على ما ضبطَه المشغِّل.
+    .filter(([key]) => key === 'application_name' || !present.has(key))
+    .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`);
+  const kept = sessionUrl.search
+    .slice(1)
+    .split('&')
+    .filter((pair) => pair !== '' && !/^application_name(=|$)/u.test(pair));
+  sessionUrl.search = [...kept, ...extra].join('&');
+  return sessionUrl;
+}
+
+/**
  * ‏`WL-624` (‏`LIVE-78`): **الاستعادةُ كلُّها معاملةٌ واحدة، و`COMMIT` هو الانتقالُ الوحيد.** الترتيب:
  *   ‏`BEGIN` ← رقمُ المعاملة ← فحصُ السياجِ والنظافة ← حجزُ `fence` ← المحو (‏`--force`) ← خرجُ `pg_restore`
  *   ← تحقّقٌ أنّ المعاملةَ لم تتبدّل ← التحقّقُ (‏البصمة، الأعداد، نسخةُ الهجرة) ← تركيبُ الدفتر ← `COMMIT`.
@@ -874,24 +954,12 @@ async function dropCreatedTarget(admin, database, oid) {
  * @param {RestoreOptions} options
  * @param {string} targetUrl
  * @param {import('./backup.mjs').VerifiedArchive} verified
- * @param {{ restoreTool: string, psql: string, hasFence: boolean, archiveEntries: number, created: boolean }} tools
+ * @param {{ restoreTool: string, psql: string, hasFence: boolean, archiveEntries: number, created: boolean, assertTargetLock: () => Promise<void> }} tools
  * @returns {Promise<RestoreOutcome>}
  */
 async function restoreInOneTransaction(options, targetUrl, verified, tools) {
   const { manifest, archivePath } = verified;
-  const sessionUrl = new URL(targetUrl);
-  sessionUrl.searchParams.set('application_name', RESTORE_APPLICATION_NAME);
-  for (const [key, value] of /** @type {Array<[string, string]>} */ ([
-    ['keepalives', '1'],
-    ['keepalives_idle', '10'],
-    ['keepalives_interval', '5'],
-    ['keepalives_count', '3'],
-    ['tcp_user_timeout', String(TCP_USER_TIMEOUT_MS)],
-    // ‏`WL-637` (‏مراجعةُ A، F6): حدُّ الاتّصالِ نفسُه لجلسةِ psql (‏libpq بالثواني، أدناه 2).
-    ['connect_timeout', String(Math.max(2, Math.ceil(CONNECT_TIMEOUT_MS / 1000)))],
-  ])) {
-    if (!sessionUrl.searchParams.has(key)) sessionUrl.searchParams.set(key, value);
-  }
+  const sessionUrl = psqlSessionUrl(targetUrl);
   const child = spawn(
     tools.psql,
     ['-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-d', sessionUrl.toString()],
@@ -912,6 +980,8 @@ async function restoreInOneTransaction(options, targetUrl, verified, tools) {
     session.write(
       '\\set VERBOSITY verbose\nSET client_min_messages = warning;\n' +
         `SET idle_in_transaction_session_timeout = '${IDLE_TX_TIMEOUT_MS}ms';\n` +
+        // ‏`WL-641`: قبلَ `BEGIN` الجلسةُ خارجَ معاملة؛ موروثُ `idle_session_timeout` لا يُنهيها بينَ عبارتَين.
+        'SET idle_session_timeout = 0;\n' +
         SERVER_TCP_LIMITS.map((statement) => `${statement};\n`).join(''),
     );
     await session.mark('BEGIN');
@@ -1087,6 +1157,8 @@ async function restoreInOneTransaction(options, targetUrl, verified, tools) {
     }
     await session.mark(null, `'verified'`);
     // ‏ردُّ `COMMIT` بحدِّه الخاصّ أدناه (‏ثمّ الحسمُ من الخادم)، لا بحدِّ الخطوة.
+    // ‏`WL-641` (‏مراجعةُ `WL-637` الثالثة، 3): قفلُ `WL-627` يُتحقَّقُ منه قبلَ `COMMIT` مباشرةً؛ فقدُه ⇒ لا `COMMIT`.
+    await tools.assertTargetLock();
     session.setStepTimeout(null);
     commitSent = true;
     // العلامةُ بعدَ `COMMIT` تسألُ الخادمَ عن المعاملةِ نفسِها: `COMMIT` على معاملةٍ مُجهَضةٍ يردُّ `ROLLBACK`
