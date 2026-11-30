@@ -1,13 +1,13 @@
 /**
  * ‏`WL-642` — ‏`LIVE-75/RLS-INITPLAN`: قياسُ ما كانَ «نظريّاً غيرَ مقيس» في `WL-640` §2 — حدثٌ يلتزمُ **أثناءَ عبارةٍ** جاريةٍ لعاملٍ
- * (‏تجديدُ الإيجار، طلبُ إيقاف، إلغاءُ الاعتماد)، والعبارةُ قيّمت `(SELECT fence.read_window())` مرّةً بلقطتِها (‏InitPlan).
+ * (‏تجديدُ الإيجار، طلبُ إيقافٍ وقفلُه، إلغاءُ الاعتماد)، والعبارةُ قيّمت `(SELECT fence.read_window())` مرّةً بلقطتِها (‏InitPlan).
  *
  * **الآليّة (‏كمصفوفةِ `WL-638`، بلا نومٍ داخلَ القاعدة):** زنادُ BEFORE ROW (‏UPDATE/DELETE) أو دالّةُ شرطٍ في WHERE (‏SELECT —
  * شرطُ المستخدمِ يُقيَّمُ بعدَ سياسةِ RLS لأنّه ليس leakproof) يطلبُ قفلاً استشاريّاً مشتركاً عندَ الصفِّ 2؛ وصلةُ إدارةٍ تمسكُ
  * الحصريّ. يُرصَدُ وقوفُ الجلسةِ في `pg_stat_activity`، ثمّ يُلتزَمُ الحدثُ من وصلةِ الجذر/السياديّ، ثمّ يُطلَق.
  * لكلِّ حدثٍ قاعدةٌ معزولةٌ وحزامٌ مستقلّ (‏الإيقافُ والإلغاءُ عامّان).
  *
- * **ما يُثبَّتُ هنا سلوكٌ مقيسٌ لا حكمٌ بالقبول:** الحالاتُ التي تلتزمُ بعدَ الحدثِ (‏I3) أو تقرأُ بعدَه (‏I2 SELECT) تُثبَّتُ
+ * **ما يُثبَّتُ هنا سلوكٌ مقيسٌ لا حكمٌ بالقبول:** الحالاتُ التي تلتزمُ بعدَ الحدثِ (‏I3) أو تقرأُ بعدَه (‏I2 وI5 SELECT) تُثبَّتُ
  * كما رُصِدت، والقرارُ فيها للمراجعة/المالك (‏`docs/ops/wl642-rls-initplan-midstatement-2026-11-30.md`).
  */
 
@@ -29,7 +29,7 @@ function classify(e) {
   if (code === 'XF009' && message.includes(BREACH_TEXT)) source = 'breach';
   else if (code === 'XF005') source = 'halt-guard';
   else if (code === '42501' && e?.routine === 'ExecWithCheckOptions') source = 'with-check';
-  else if (code === '57P01' || /terminat/i.test(message)) source = 'terminated';
+  else if (code === '57P01') source = 'terminated';
   return { ok: /** @type {false} */ (false), code: code || 'none', source };
 }
 
@@ -121,6 +121,18 @@ async function scenario(spec) {
     }
     await h.sovereign.command('lease_set', { lease_window_s: spec.window, lease_renew_s: 1 });
     await h.resume();
+    // ‏الجداولُ محروسةٌ فعلاً كأيِّ علاقةٍ محميّة (‏وإلّا فالقياسُ على جدولٍ بلا سياج): لا مشكلةَ تغطيةٍ، و`xf_read` قائمة.
+    const problems = JSON.stringify(
+      (await h.db.pool.query('SELECT fence.coverage_problems() AS p')).rows[0].p,
+    );
+    for (const t of tables) {
+      assert.ok(!problems.includes(`state.${t}`), `${spec.label}: ${t} غيرُ مغطّى: ${problems}`);
+      const pol = await h.db.pool.query(
+        `SELECT count(*)::int AS n FROM pg_policies WHERE schemaname = 'state' AND tablename = $1 AND policyname = 'xf_read'`,
+        [t],
+      );
+      assert.equal(pol.rows[0].n, 1, `${spec.label}: ${t} بلا xf_read`);
+    }
     const w = await h.boot('alpha', { sessions: spec.ops.length });
     const role = String(w.credential.role_name);
     const exp0 = Number(
@@ -294,6 +306,10 @@ describe(
           const id = Number(
             (await h.sovClient.query(`SELECT fence.halt_request('wl642') AS id`)).rows[0].id,
           );
+          // ‏pid وصلةِ الجذرِ قبلَ الإرسال — لا بحثَ في `pg_stat_activity` يسبقُ وصولَ العبارة (‏مراجعة B1).
+          const rootPid = Number(
+            (await h.rootClient.query('SELECT pg_backend_pid() AS p')).rows[0].p,
+          );
           const lock = h.rootClient.query('SELECT fence.halt_lock($1) AS r', [id]).then(
             async (/** @type {any} */ r) => ({
               ok: true,
@@ -307,13 +323,6 @@ describe(
               ),
             }),
             (/** @type {any} */ e) => ({ ok: false, code: String(e?.code ?? e?.message) }),
-          );
-          const rootPid = Number(
-            (
-              await h.db.pool.query(
-                `SELECT pid FROM pg_stat_activity WHERE usename = 'xf_root' AND query LIKE '%halt_lock%' AND state = 'active'`,
-              )
-            ).rows[0]?.pid ?? 0,
           );
           await l75Until(
             async () =>
