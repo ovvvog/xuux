@@ -4,7 +4,7 @@
 // `WL-627`) في منتصفِ الاستعادة (‏`FATAL: terminating connection due to idle-session timeout`)، والأداةُ أعلنت
 // `[RESTORE_OK]` وخرجت 0. هنا الإعدادُ يُورَثُ عبرَ `PGOPTIONS` (‏يقرؤه libpq وnode-pg) (‏لا يمسُّ الدورَ ولا العنقود).
 //
-// المزامنةُ حتميّة لا نوم: جلسةٌ على الهدفِ تُمسِكُ `ACCESS SHARE` على `state.laws` في معاملةٍ مفتوحة، فيقفُ محوُ
+// المزامنةُ برصدِ حالِ الخادمِ لا بالنوم (‏و`pg_sleep` في الأوّلِ يُمضي حدَّ الخمولِ نفسَه): جلسةٌ على الهدفِ تُمسِكُ `ACCESS SHARE` على `state.laws` في معاملةٍ مفتوحة، فيقفُ محوُ
 // الاستعادة (‏`DROP SCHEMA state CASCADE`) منتظراً قفلاً — يُرصَدُ في `pg_stat_activity` — ثمّ تُحرَّرُ الجلسة.
 //
 // التشغيل: DATABASE_URL=... node --test tests/persistence/restore-session-timeouts.test.mjs
@@ -16,6 +16,7 @@ import { spawn } from 'node:child_process';
 import { setImmediate as nextTick } from 'node:timers/promises';
 import pg from 'pg';
 import { createBackup } from '../../scripts/backup.mjs';
+import { assertTargetLock, psqlSessionUrl, RESTORE_ERRORS } from '../../scripts/restore.mjs';
 import { skipWithoutDatabase } from '../helpers/pg.mjs';
 import {
   l78AdminUrl,
@@ -282,6 +283,65 @@ test(
     } finally {
       await target.drop();
       await fixture.cleanup();
+    }
+  },
+);
+
+test('WL-641: عنوانُ جلسةِ psql يُبقي نصَّ الاستعلامِ حرفيّاً (‏`%20` و`+`) ويُلحِقُ الحدودَ واسمَ التطبيق', () => {
+  const url = psqlSessionUrl(
+    'postgresql://u:p@h:5432/d?options=-c%20work_mem%3D8MB&x=a+b&keepalives_idle=30&application_name=other',
+  );
+  const raw = url.search.slice(1).split('&');
+  assert.ok(raw.includes('options=-c%20work_mem%3D8MB'), url.search);
+  assert.ok(raw.includes('x=a+b'), `‏+ حرفيٌّ أُفسِد: ${url.search}`);
+  assert.ok(raw.includes('keepalives_idle=30'), 'ما ضبطَه المشغِّلُ طُغِيَ عليه');
+  assert.ok(!raw.includes('keepalives_idle=10'), url.search);
+  assert.deepEqual(
+    raw.filter((pair) => pair.startsWith('application_name=')),
+    ['application_name=xuux-restore'],
+  );
+  for (const key of ['keepalives=1', 'keepalives_interval=5', 'keepalives_count=3']) {
+    assert.ok(raw.includes(key), `${key} غائب: ${url.search}`);
+  }
+  assert.ok(raw.some((pair) => /^tcp_user_timeout=\d+$/u.test(pair)));
+  assert.ok(raw.some((pair) => /^connect_timeout=\d+$/u.test(pair)));
+});
+
+test(
+  'WL-641 (‏مراجعة S-1): شرطُ `assertTargetLock` نفسُه — قفلُ هذه الجلسةِ لهذا الاسمِ وحدَه يُجيز',
+  { skip: skipWithoutDatabase },
+  async () => {
+    const mine = new pg.Client({ connectionString: l78Url('postgres') });
+    const other = new pg.Client({ connectionString: l78Url('postgres') });
+    await mine.connect();
+    await other.connect();
+    const name = `wl641_pred_${process.pid}`;
+    const lock = (/** @type {pg.Client} */ c, /** @type {string} */ n) =>
+      c.query('SELECT pg_advisory_lock($1, hashtext($2))', [LOCK_CLASS, n]);
+    const lost = (/** @type {any} */ e) => e?.code === RESTORE_ERRORS.TARGET_LOCK_LOST;
+    try {
+      await assert.rejects(assertTargetLock(mine, name), lost, 'بلا قفلٍ أجازَ');
+      await lock(other, name);
+      await assert.rejects(assertTargetLock(mine, name), lost, 'قفلُ جلسةٍ أخرى أجاز');
+      await other.query('SELECT pg_advisory_unlock_all()');
+      await lock(mine, `${name}_x`);
+      await assert.rejects(assertTargetLock(mine, name), lost, 'قفلُ اسمٍ آخرَ أجاز');
+      // ‏اسمٌ تجزئتُه سالبةٌ وموجبة: ترميزُ `objid` (‏int4 ⇒ oid) يطابقُ في الحالتين.
+      for (const n of [name, 'a', 'b', 'state', 'postgres']) {
+        await lock(mine, n);
+        await assertTargetLock(mine, n);
+      }
+      const signs = await mine.query(
+        `SELECT bool_or(hashtext(n) < 0) AS neg, bool_or(hashtext(n) >= 0) AS pos
+           FROM unnest($1::text[]) n`,
+        [[name, 'a', 'b', 'state', 'postgres']],
+      );
+      assert.deepEqual(signs.rows[0], { neg: true, pos: true }, 'العيّنةُ لا تغطّي الإشارتين');
+      await mine.query('SELECT pg_advisory_unlock_all()');
+      await assert.rejects(assertTargetLock(mine, name), lost, 'بعدَ التحريرِ أجاز');
+    } finally {
+      await mine.end();
+      await other.end();
     }
   },
 );

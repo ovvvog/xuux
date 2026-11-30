@@ -296,10 +296,11 @@ async function ensureDatabase(admin, database) {
 /**
  * ‏`WL-641`: يُثبِتُ قبلَ `COMMIT` أنّ وصلةَ الإدارةِ حيّةٌ وما تزالُ تُمسِكُ قفلَ `WL-627` (‏كانَ «حتى النهاية» عقداً
  * غيرَ مفحوص: موتُ الوصلةِ أو إنهاؤها بحدِّ خمولٍ يُحرِّرُه بصمت). يرفعُ `RESTORE_TARGET_LOCK_LOST` فلا يُرسَلُ `COMMIT`.
- * @param {import('pg').PoolClient} admin
+ * مُصدَّرةٌ لاختبارِ شرطِها مباشرةً (‏مراجعةُ `WL-641`، S-1: إنهاءُ الوصلةِ لا يختبرُ الشرطَ نفسَه).
+ * @param {import('pg').PoolClient | import('pg').Client} admin
  * @param {string} database
  */
-async function assertTargetLock(admin, database) {
+export async function assertTargetLock(admin, database) {
   /** @type {{ rows: Array<{ held: boolean }> }} */
   let result;
   try {
@@ -912,6 +913,38 @@ async function dropCreatedTarget(admin, database, oid) {
 }
 
 /**
+ * عنوانُ جلسةِ psql: عنوانُ الهدفِ وحدودُ الاتّصالِ واسمُ التطبيق.
+ * @param {string} targetUrl
+ * @returns {URL}
+ */
+export function psqlSessionUrl(targetUrl) {
+  const sessionUrl = new URL(targetUrl);
+  // ‏`WL-641`: يُلحَقُ ما ينقصُ بنصِّ الاستعلامِ كما هو، بلا إعادةِ ترميزِه. ‏`URLSearchParams` كانَ يُعيدُ كتابتَه كلَّه
+  // بـ`+` للفراغ وlibpq لا يفكُّ `+` ⇒ `options=-c%20x=y` في `DATABASE_URL` كانَ يُرفَض (‏مقيس:
+  // `unrecognized configuration parameter "+…"`)؛ وإعادةُ كتابتِه بـ`%20` تُفسِدُ `+` حرفيّاً (‏مراجعةُ `WL-641`، N-3).
+  const present = new Set(sessionUrl.searchParams.keys());
+  const extra = /** @type {Array<[string, string]>} */ ([
+    ['application_name', RESTORE_APPLICATION_NAME],
+    ['keepalives', '1'],
+    ['keepalives_idle', '10'],
+    ['keepalives_interval', '5'],
+    ['keepalives_count', '3'],
+    ['tcp_user_timeout', String(TCP_USER_TIMEOUT_MS)],
+    // ‏`WL-637` (‏مراجعةُ A، F6): حدُّ الاتّصالِ نفسُه لجلسةِ psql (‏libpq بالثواني، أدناه 2).
+    ['connect_timeout', String(Math.max(2, Math.ceil(CONNECT_TIMEOUT_MS / 1000)))],
+  ])
+    // ‏اسمُ التطبيقِ يُفرَضُ دائماً (‏به تُرصَدُ الجلسة)؛ والبقيّةُ لا تطغى على ما ضبطَه المشغِّل.
+    .filter(([key]) => key === 'application_name' || !present.has(key))
+    .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`);
+  const kept = sessionUrl.search
+    .slice(1)
+    .split('&')
+    .filter((pair) => pair !== '' && !/^application_name(=|$)/u.test(pair));
+  sessionUrl.search = [...kept, ...extra].join('&');
+  return sessionUrl;
+}
+
+/**
  * ‏`WL-624` (‏`LIVE-78`): **الاستعادةُ كلُّها معاملةٌ واحدة، و`COMMIT` هو الانتقالُ الوحيد.** الترتيب:
  *   ‏`BEGIN` ← رقمُ المعاملة ← فحصُ السياجِ والنظافة ← حجزُ `fence` ← المحو (‏`--force`) ← خرجُ `pg_restore`
  *   ← تحقّقٌ أنّ المعاملةَ لم تتبدّل ← التحقّقُ (‏البصمة، الأعداد، نسخةُ الهجرة) ← تركيبُ الدفتر ← `COMMIT`.
@@ -926,24 +959,7 @@ async function dropCreatedTarget(admin, database, oid) {
  */
 async function restoreInOneTransaction(options, targetUrl, verified, tools) {
   const { manifest, archivePath } = verified;
-  const sessionUrl = new URL(targetUrl);
-  sessionUrl.searchParams.set('application_name', RESTORE_APPLICATION_NAME);
-  for (const [key, value] of /** @type {Array<[string, string]>} */ ([
-    ['keepalives', '1'],
-    ['keepalives_idle', '10'],
-    ['keepalives_interval', '5'],
-    ['keepalives_count', '3'],
-    ['tcp_user_timeout', String(TCP_USER_TIMEOUT_MS)],
-    // ‏`WL-637` (‏مراجعةُ A، F6): حدُّ الاتّصالِ نفسُه لجلسةِ psql (‏libpq بالثواني، أدناه 2).
-    ['connect_timeout', String(Math.max(2, Math.ceil(CONNECT_TIMEOUT_MS / 1000)))],
-  ])) {
-    if (!sessionUrl.searchParams.has(key)) sessionUrl.searchParams.set(key, value);
-  }
-  // ‏`WL-641`: ‏`URLSearchParams` يُعيدُ ترميزَ الاستعلامِ كلِّه بـ`+` للفراغ، وlibpq لا يفكُّ `+` — فـ`options=-c%20x=y`
-  // في `DATABASE_URL` كانَ يصلُ psql «`+x`» فيرفضُ الاتّصال (‏مقيس: `unrecognized configuration parameter "+…"`).
-  sessionUrl.search = [...sessionUrl.searchParams]
-    .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
-    .join('&');
+  const sessionUrl = psqlSessionUrl(targetUrl);
   const child = spawn(
     tools.psql,
     ['-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-d', sessionUrl.toString()],
