@@ -188,7 +188,8 @@ export async function harness(label) {
   /**
    * يُصدِرُ اعتمادَ إقلاعٍ لعاملٍ ويتّصلُ به.
    * @param {'alpha' | 'beta'} workerId
-   * @param {{ connect?: boolean, seal?: boolean }} [opts]
+   * ‏`WL-638`: ‏`sessions` (‏افتراضيّاً 1) وصلاتٌ للاعتمادِ نفسِه تُختَمُ معاً (‏`clients`)، و`client` أوّلُها كما كان.
+   * @param {{ connect?: boolean, seal?: boolean, sessions?: number }} [opts]
    */
   const boot = async (workerId, opts = {}) => {
     const bootId = newBootId();
@@ -200,12 +201,16 @@ export async function harness(label) {
         credential.role_name,
       ])
     ).rows[0];
-    const client = opts.connect === false ? null : await login(credential.role_name);
+    /** @type {pg.Client[]} */
+    const all = [];
+    if (opts.connect !== false)
+      for (let i = 0; i < (opts.sessions ?? 1); i++) all.push(await login(credential.role_name));
+    const client = all[0] ?? null;
     /** @type {Array<{ pid: number, start: string }> | null} */
     let sealed = null;
     if (client !== null && opts.seal !== false) {
       const live = (await sovereign.status()).live;
-      sealed = await sealFencedSessions([client], keys[workerId], {
+      sealed = await sealFencedSessions(all, keys[workerId], {
         db: db.name,
         sysid: String(live.sysid),
         workerId,
@@ -214,7 +219,14 @@ export async function harness(label) {
         roleName: String(credential.role_name),
       });
     }
-    return { bootId, credential, client, sealed, issuedWithoutSecret: secret?.none === true };
+    return {
+      bootId,
+      credential,
+      client,
+      clients: all,
+      sealed,
+      issuedWithoutSecret: secret?.none === true,
+    };
   };
 
   return {
