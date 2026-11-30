@@ -7,6 +7,7 @@
 //   1. انقسامٌ صامتٌ للمضيفِ عندَ `COMMIT` (‏كلُّ وصلةٍ قائمةٍ وجديدةٍ تُبتلَع، وFIN لا يُجاب) ⇒ الأداةُ تخرجُ بحدودِها.
 //   2. وصلةُ الإدارةِ لا تُجابُ عندَ الاتّصال ⇒ خروجٌ بحدِّ الاتّصالِ لا تعليق، والهدفُ لم يُلمَس.
 //   3. `pg_restore` يتوقّفُ في منتصفِ خرجِه وpsql ينتظر ⇒ حارسُ الضخِّ يقتلُ الاثنين بلا `COMMIT`.
+// وبعدَ المراجعة (‏B1): هدفٌ أنشأتْه الاستعادةُ وانقسامٌ أثناءَ الضخّ ⇒ حذفُه بميزانيّتِه، ورسالةٌ صادقةٌ أنّه لم يُؤكَّد.
 // وضابطٌ للحارس: ضغطُ رجوعٍ مشروع (‏عبارةٌ طويلةٌ والأنبوبُ ممتلئ) **لا** يُعَدُّ توقّفاً.
 // جهةُ الخادمِ (‏تحريرُ القفلِ بـ`tcp_user_timeout` بعدَ انقطاعٍ حقيقيّ) لا تُرى عبرَ الوسيط (‏مقابسُه سليمة) — مقيسةٌ
 // بالمِسبار، ودليلُها في `docs/ops/restore-tcp-limits-2026-11-29.md`.
@@ -46,6 +47,30 @@ const LIMITS_ENV = {
 const COMMIT_PATTERN = 'COMMIT;\u0000';
 const LOCK_CLASS = 0x5875_7578;
 
+/** مجموعاتُ الأدواتِ الحيّة: تُقتَلُ عندَ خروجِ المُشغِّل (‏مراجعةُ `WL-637` الثالثة، 6 — كانت تنجو Ctrl-C). */
+// ‏`SIGKILL` للمُشغِّلِ لا يُلتقَط — حدٌّ معلَن؛ وما ينجو يُنهي نفسَه بحدودِ الأداة.
+const liveGroups = new Set();
+const killLiveGroups = () => {
+  for (const pid of liveGroups) {
+    try {
+      process.kill(-pid, 'SIGKILL');
+    } catch {
+      /* خرجت */
+    }
+  }
+};
+process.on('exit', killLiveGroups);
+for (const [signal, code] of /** @type {const} */ ([
+  ['SIGINT', 130],
+  ['SIGTERM', 143],
+  ['SIGHUP', 129],
+])) {
+  process.once(signal, () => {
+    killLiveGroups();
+    process.exit(code);
+  });
+}
+
 /**
  * @param {string[]} args
  * @param {Record<string, string>} env
@@ -57,6 +82,7 @@ function runCli(args, env) {
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: true,
   });
+  if (child.pid !== undefined) liveGroups.add(child.pid);
   const killGroup = () => {
     try {
       if (child.pid !== undefined) process.kill(-child.pid, 'SIGKILL');
@@ -87,6 +113,7 @@ function runCli(args, env) {
     child.on('close', (code) => {
       clearTimeout(timer);
       killGroup();
+      if (child.pid !== undefined) liveGroups.delete(child.pid);
       resolve({ code, stdout, stderr, ms: Date.now() - started, hung });
     });
   });
@@ -209,9 +236,11 @@ test(
       assert.match(r.stderr, /أنشأتْها هذه الاستعادةُ وتعذّرَ تأكيدُ حذفِها/u, r.stderr);
       // ‏إعادةُ المراجعة C (‏L-1): لا «الهدفُ كما كان» في أيِّ موضعٍ من الرسالة (‏كانت تتناقضُ في سطرٍ واحد).
       assert.doesNotMatch(r.stderr, /الهدفُ كما كان/u, r.stderr);
-      // ‏M-1: الحدُّ نفسُه مؤكَّد — الضخُّ (‏حدُّ الخطوة) + ميزانيّةُ الحذف + إغلاقُ الإدارة (‏5 ث) + هامشُ إقلاعٍ 12 ث؛
-      // وطفرةُ «الحذفُ بحدِّ الخطوة» ≈ 45 ث تتجاوزُه (‏وتتجاوزُ مهلةَ التعليق).
-      const bound = B1_STEP_MS + B1_DROP_MS + 5_000 + 12_000;
+      // ‏M-1: الحدُّ نفسُه مؤكَّد. تصحيحُ `WL-640` (‏مراجعةُ `WL-637` الثالثة، 4b): المسارُ = الضخُّ (‏حدُّ الخطوة، 20 ث)
+      // + سؤالُ `settleTransaction` (‏وصلتُه إلى الوسيطِ المحجوبِ تنتظرُ `SETTLE_TIMEOUT_MS` = 10 ث كاملة، ولا يضبطُه الاختبار)
+      // + ميزانيّةُ الحذف (‏2 ث) ≈ 32 ث — مقيسٌ 32.3 ث (‏2026-11-30). إغلاقُ الإدارةِ لا يستهلكُ حدَّه هنا (‏المقبسُ يُهدَم).
+      // فالهامشُ الفعليُّ 7 ث لا 17 (‏ضيّقٌ على آلةٍ محمَّلة — خطرُ تذبذبٍ معلَن). وطفرةُ «الحذفُ بحدِّ الخطوة» ≈ 50 ث تتجاوزُه.
+      const bound = B1_STEP_MS + 10_000 + B1_DROP_MS + 7_000;
       console.log(`# WL-637 B1 ms=${r.ms} bound=${bound}`);
       assert.ok(r.ms < bound, `الحذفُ لم يلتزمْ ميزانيّتَه: ${r.ms} ms ≥ ${bound} ms`);
       // ‏L-3: «تعذّرَ تأكيدُ حذفِها» صادقةٌ هنا — الفحصُ نفسُه ابتُلِع، فالقاعدةُ باقية.

@@ -66,3 +66,6 @@ docs/external-review/evidence/doc26-work-log-drift-2026-11-28/
 
 # ناتجُ `scripts/bench/restore-tcp-fault-probe.mjs` (‏WL-637، LIVE-78) كما كتبَه؛ أسماءُ الملفّاتِ وحدَها أُعيدت.
 docs/external-review/evidence/restore-tcp-limits-2026-11-29/
+
+# خامُّ مِسبارِ WL-640 (‏مُخرَجُ الأداةِ حرفيّاً)
+docs/external-review/evidence/wl640-restore-unresponsive-server-2026-11-30/
