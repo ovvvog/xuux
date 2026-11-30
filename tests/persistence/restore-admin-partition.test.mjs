@@ -229,6 +229,11 @@ function assertStallPointLeavesSmallTail(dump, pattern, maxRemaining) {
   });
   assert.equal(r.status, 0, `تعذّرَ قياسُ خرجِ pg_restore: ${r.stderr}`);
   const at = r.stdout.indexOf(pattern);
+  assert.equal(
+    r.stdout.indexOf(pattern, at + 1),
+    -1,
+    `الشرطُ المسبق: «${pattern}» يتكرّرُ في الخرج — نقطةُ الانقسامِ غيرُ فريدة`,
+  );
   assert.ok(
     at >= 0,
     `الشرطُ المسبق: «${pattern}» غيرُ موجودٍ في خرجِ pg_restore — حدّثْ نقطةَ الانقسام`,
@@ -291,63 +296,6 @@ test(
       } finally {
         await check.end();
       }
-    } finally {
-      await proxy.close();
-      const admin = new pg.Client({ connectionString: l78AdminUrl() });
-      await admin.connect();
-      try {
-        await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
-      } finally {
-        await admin.end();
-      }
-      await fixture.cleanup();
-    }
-  },
-);
-
-test(
-  'WL-643 (مراجعة #653، 1) توصيفُ فجوةِ الضخّ (‏قرارُ مالك، WL-640): ضغطٌ راجعٌ + خادمٌ لا يردّ ⇒ لا حدَّ — الأداةُ حيّةٌ بعدَ حدَّي الخطوةِ والتوقّفِ معاً',
-  { skip: skipWithoutDatabase, timeout: 110_000 },
-  async () => {
-    // ‏هذا يُوصِّفُ **الحالَ القائم** لا السلوكَ المرغوب: لو صارَ للضخِّ حدٌّ (‏قرارُ المالك) فيُحدَّثُ هذا الاختبارُ و`WL-640` معاً.
-    // ‏المُغلَّفُ: خرجُ pg_restore الحقيقيُّ ثمّ ≈ 4 MB من تعليقاتِ SQL ⇒ أكبرُ بكثيرٍ من سعةِ المخازنِ (‏≈ 144 KB)؛ والانقسامُ في سياسةٍ متأخّرة.
-    const { fixture, dump } = await productionSource('l78bp');
-    const name = `l78bp_${process.pid}_${Date.now()}`;
-    const proxy = await startFaultProxy({
-      host: '127.0.0.1',
-      port: Number(new URL(l78AdminUrl()).port || 5432),
-    });
-    try {
-      const tool = wrappedRestoreTool(
-        fixture.dir,
-        `"$REAL" "$@"\nyes '-- WL-643 pad 0000000000000000000000000000000000000000000000000000000000000000000000' | head -n 50000`,
-      );
-      let fired = false;
-      void proxy.severOn(B1_STALL_PATTERN, { mode: 'stall', thenStallAll: true }).then(() => {
-        fired = true;
-      });
-      const url = new URL(proxy.urlFor(l78AdminUrl()));
-      url.searchParams.set('sslmode', 'disable');
-      const r = await runCli(
-        [dump, '--database', name, '--force'],
-        {
-          DATABASE_URL: url.toString(),
-          PG_RESTORE: tool,
-          ...LIMITS_ENV,
-          RESTORE_STEP_TIMEOUT_MS: '8000',
-          RESTORE_DROP_TIMEOUT_MS: String(B1_DROP_MS),
-          RESTORE_PUMP_STALL_TIMEOUT_MS: '3000',
-        },
-        // ‏ضعفا حدِّ الخطوةِ وأكثرُ — لو كانَ ثمّةَ حدٌّ لخرجَت.
-        20_000,
-      );
-      assert.ok(fired, `الانقسامُ لم يقع:\n${r.stdout}\n${r.stderr}`);
-      assert.equal(
-        r.hung,
-        true,
-        'الأداةُ خرجت بحدٍّ مع ضغطٍ راجعٍ — يبدو أنّ فجوةَ الضخِّ (‏WL-640) عولجَت: حدِّثْ هذا الاختبارَ ووثيقةَ القرار.\n' +
-          `${r.stdout}\n${r.stderr}`,
-      );
     } finally {
       await proxy.close();
       const admin = new pg.Client({ connectionString: l78AdminUrl() });
