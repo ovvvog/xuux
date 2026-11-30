@@ -1,0 +1,125 @@
+{
+  "args": {
+    "rows": 300000,
+    "scenarios": [
+      "stop-stmt"
+    ],
+    "env": {
+      "RESTORE_PUMP_STALL_TIMEOUT_MS": "5000",
+      "RESTORE_TCP_USER_TIMEOUT_MS": "10000"
+    },
+    "deadline": 150,
+    "out": "/tmp/stoppump",
+    "repeats": 1
+  },
+  "env": {
+    "node": "v20.20.2",
+    "kernel": "6.1.155",
+    "cpus": 2,
+    "memGB": 8,
+    "loadavg": [
+      0.05,
+      0.32,
+      0.69
+    ],
+    "sysctl": {
+      "tcp_keepalive_time": "7200",
+      "tcp_keepalive_intvl": "75",
+      "tcp_keepalive_probes": "9",
+      "tcp_retries2": "15",
+      "tcp_syn_retries": "6"
+    },
+    "psql": "psql (PostgreSQL) 18.6 (Ubuntu 18.6-0ubuntu0.26.04.1)",
+    "server": {
+      "v": "PostgreSQL 18.6 (Ubuntu 18.6-0ubuntu0.26.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0, 64-bit",
+      "ki": "7200",
+      "ut": "0"
+    }
+  },
+  "results": [
+    {
+      "scenario": "stop-stmt",
+      "rep": 1,
+      "env": {
+        "RESTORE_PUMP_STALL_TIMEOUT_MS": "5000",
+        "RESTORE_TCP_USER_TIMEOUT_MS": "10000"
+      },
+      "hung": true,
+      "toolExitCode": null,
+      "toolExitSignal": "SIGKILL",
+      "toolMsFromFault": 144463,
+      "serverRestoreBackendGoneMsFromFault": null,
+      "serverAdvisoryLockReleasedMsFromFault": null,
+      "stderrTail": "",
+      "stdoutHasOk": false,
+      "targetUnchanged": true,
+      "before": "1500:5e930430e014f810d30f25ca7a2a4548",
+      "after": "1500:5e930430e014f810d30f25ca7a2a4548",
+      "afterBlackholeOffView": {
+        "restore": [
+          {
+            "pid": 31178,
+            "state": "active",
+            "q": "ALTER TABLE ONLY state.laws\n    ADD CONSTRAINT laws_pkey PRI",
+            "ca": "127.0.0.1/32"
+          }
+        ],
+        "lock": []
+      },
+      "timeline": [
+        {
+          "t": 0,
+          "ev": "tool-start"
+        },
+        {
+          "t": 5702,
+          "ev": "copy-seen",
+          "pid": 31178,
+          "q": "ALTER TABLE ONLY state.commands\n    ADD CONSTRAINT commands_"
+        },
+        {
+          "t": 5713,
+          "ev": "fault",
+          "kind": "SIGSTOP backend",
+          "pid": 31178
+        },
+        {
+          "t": 150164,
+          "ev": "tool-deadline",
+          "view": {
+            "restore": [
+              {
+                "pid": 31178,
+                "state": "active",
+                "q": "ALTER TABLE ONLY state.institution_report_cycles\n    ADD CON",
+                "ca": "127.0.0.1/32"
+              }
+            ],
+            "lock": [
+              {
+                "pid": 31176,
+                "state": "idle",
+                "ca": "127.0.0.1/32"
+              }
+            ]
+          }
+        },
+        {
+          "t": 150176,
+          "ev": "tool-exit",
+          "code": null,
+          "signal": "SIGKILL"
+        },
+        {
+          "t": 150184,
+          "ev": "sigcont",
+          "pid": 31178
+        },
+        {
+          "t": 150291,
+          "ev": "blackhole-off"
+        }
+      ]
+    }
+  ]
+}
