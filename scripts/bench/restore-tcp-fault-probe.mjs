@@ -15,6 +15,10 @@
  *   - `blackhole-pump`   أثناءَ الضخّ (‏`COPY` نشطٌ لجلسةِ `xuux-restore`) تُسقَطُ الحزمُ صامتةً ⇒ انقطاعُ الشبكة.
  *   - `blackhole-connect` قبلَ بدءِ الأداة ⇒ مهلةُ إنشاءِ الاتصال.
  *   - `terminate-pump`   أثناءَ الضخّ `pg_terminate_backend` للخلفيّة ⇒ تعطّلُ الخدمةِ المُعلَن (‏الخادمُ يُبلِغ).
+ *   - `stop-pump`        أثناءَ الضخّ `SIGSTOP` لعمليّةِ الخلفيّة ⇒ خادمٌ لا يستجيبُ ووصلةُ TCP سليمة (‏النواةُ تُقِرُّ الحزمَ
+ *     وتُجيبُ keepalive)؛ يُرسَلُ `SIGCONT` في `finally`. قياسٌ لقرارِ المالكِ في `docs/decisions/WL-640-restore-pump-unresponsive-server.md`.
+ *   - `stop-stmt`        كـ`stop-pump` لكن عندَ أوّلِ عبارةٍ غيرِ `COPY` بعدَ `COPY` (‏الضخُّ جارٍ): الطلبُ صغيرٌ تُقِرُّه النواة،
+ *     فلا نافذةَ صفريّةَ ولا `tcp_user_timeout`، وpsql ينتظرُ الردّ.
  *   - `kill-pump`        أثناءَ الضخّ `SIGKILL` لعمليّةِ الخلفيّة ⇒ تعطّلُ الخدمةِ المفاجئ (‏الخادمُ يُعيدُ التشغيلَ).
  *     **يُعيدُ تشغيلَ كلِّ خلفيّاتِ العنقود** (‏كلُّ الجلساتِ على المضيفِ تسقط) — لا يُشغَّلُ على خادمٍ مشترك.
  * ولكلٍّ يُسجَّل: زمنُ خروجِ الأداةِ ورمزُها وسطرُ خطئِها؛ وزمنُ زوالِ خلفيّةِ الاستعادةِ وزوالِ حاملِ القفلِ
@@ -183,6 +187,8 @@ function runRestore(dump, target, env) {
     env: { ...process.env, ...env, DATABASE_URL: blackholeUrl() },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+  liveRestores.add(child);
+  child.on('close', () => liveRestores.delete(child));
   let stdout = '';
   let stderr = '';
   child.stdout.setEncoding('utf8');
@@ -217,6 +223,9 @@ async function scenarioRun(scenario, dump, o, rep) {
   let lockGoneAt = null;
   let toolExit = null;
   let hung = false;
+  /** @type {number | null} */
+  let stoppedPid = null;
+  let copySeen = false;
   try {
     if (scenario === 'blackhole-connect') {
       blackholeOn();
@@ -235,7 +244,11 @@ async function scenarioRun(scenario, dump, o, rep) {
       const v = await serverView(ref.mon, target);
       lastView = v;
       if (faultAt === null) {
-        const copy = v.restore.find((x) => x.state === 'active' && /^COPY /.test(x.q));
+        let copy = v.restore.find((x) => x.state === 'active' && /^COPY /.test(x.q));
+        if (scenario === 'stop-stmt') {
+          if (copy) copySeen = true;
+          copy = copySeen ? v.restore.find((x) => !/^COPY /.test(x.q)) : undefined;
+        }
         if (copy) {
           mark('copy-seen', { pid: copy.pid, q: copy.q });
           if (scenario === 'blackhole-pump') {
@@ -244,6 +257,11 @@ async function scenarioRun(scenario, dump, o, rep) {
           } else if (scenario === 'terminate-pump') {
             await ref.mon.query('SELECT pg_terminate_backend($1)', [copy.pid]);
             mark('fault', { kind: 'pg_terminate_backend', pid: copy.pid });
+          } else if (scenario === 'stop-pump' || scenario === 'stop-stmt') {
+            execFileSync('sudo', ['-n', 'kill', '-STOP', String(copy.pid)]);
+            stoppedPid = copy.pid;
+            stoppedBackends.add(copy.pid);
+            mark('fault', { kind: 'SIGSTOP backend', pid: copy.pid });
           } else if (scenario === 'kill-pump') {
             execFileSync('sudo', ['-n', 'kill', '-9', String(copy.pid)]);
             mark('fault', { kind: 'SIGKILL backend', pid: copy.pid });
@@ -292,6 +310,11 @@ async function scenarioRun(scenario, dump, o, rep) {
       await run.done;
     }
   } finally {
+    if (stoppedPid !== null) {
+      execFileSync('sudo', ['-n', 'kill', '-CONT', String(stoppedPid)]);
+      stoppedBackends.delete(stoppedPid);
+      mark('sigcont', { pid: stoppedPid });
+    }
     blackholeOff();
     mark('blackhole-off');
   }
@@ -408,11 +431,28 @@ async function main() {
   }
 }
 
-// ‏مراجعةُ A (‏F8): مقاطعةٌ يدويّةٌ لا تتركُ قاعدتَي DROP في الجدار.
-for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+// ‏مراجعةُ A (‏F8): مقاطعةٌ يدويّةٌ لا تتركُ قاعدتَي DROP في الجدار. ومراجعةُ `WL-637` الثالثة (‏7، C L-6): رمزُ الخروجِ
+// لكلِّ إشارةٍ (‏128+n)، وأداةُ الاستعادةِ الجاريةُ تُقتَلُ (‏كانت تبقى يتيمةً تعملُ على الهدف)، والخلفيّةُ الموقوفةُ تُستأنَف.
+/** @type {Set<import('node:child_process').ChildProcess>} */
+const liveRestores = new Set();
+/** @type {Set<number>} */
+const stoppedBackends = new Set();
+for (const [signal, code] of /** @type {const} */ ([
+  ['SIGINT', 130],
+  ['SIGTERM', 143],
+  ['SIGHUP', 129],
+])) {
   process.once(signal, () => {
+    for (const child of liveRestores) child.kill('SIGKILL');
+    for (const pid of stoppedBackends) {
+      try {
+        execFileSync('sudo', ['-n', 'kill', '-CONT', String(pid)]);
+      } catch {
+        /* انتهت */
+      }
+    }
     blackholeOff();
-    process.exit(130);
+    process.exit(code);
   });
 }
 
