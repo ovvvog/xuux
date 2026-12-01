@@ -1041,6 +1041,47 @@ export function tokenizeInline(text) {
 const commonMark = new CommonMarkParser();
 
 /**
+ * ‏`DOC-32` (‏`WL-649`، الحالةُ P4): ما يُقَصُّ يُعرَضُ في خليّةِ جدولٍ أو بعدَ نصٍّ في سطرِ قائمة — **سياقٌ سطريٌّ لا كتلة**؛
+ * فعلامةُ بدايةِ كتلةٍ (‏`#`، `>`، `- `، `1.`، سياجُ كودٍ، فاصل) تُعرَضُ هناك حرفاً. ومحلِّلُ مستندٍ كاملٍ كانَ يقرؤها
+ * كتلةً: سياجُ ```` ``` ```` في أوّلِ العنوانِ جعلَ الظاهرَ كلَّه كوداً كتليّاً فخرجَ القصُّ **فارغاً**. تُهرَّبُ العلامةُ
+ * للقياسِ وحدَه (‏الأصلُ والمرشَّحُ معاً) فيُقاسانِ كما يُعرَضان؛ والنصُّ المُعادُ لا يُمَسّ.
+ */
+const BLOCK_START =
+  /^(?:#{1,6}(?=[ \t]|$)|>|[-+*](?=[ \t]|$)|\d{1,9}[.)](?=[ \t]|$)|`{3,}|~{3,}|(?:[-*_][ \t]*){3,}$)/u;
+
+/** @param {string} md @returns {string} */
+function inlineContext(md) {
+  const s = md.replace(/^[ \t]+/u, '');
+  const m = BLOCK_START.exec(s);
+  if (m === null) return s;
+  if (/^\d/u.test(m[0])) {
+    const k = m[0].length - 1;
+    return `${s.slice(0, k)}\\${s.slice(k)}`;
+  }
+  return `\\${s}`;
+}
+
+/** روابطُ GFM الآليّةُ المجرَّدة (‏بلا `<…>`): ما يربطُه GitHub وحدَه ولا يعرفُه CommonMark. */
+const BARE_URL = /(?:https?:\/\/|www\.)[^\s<]*/giu;
+
+/**
+ * ‏`DOC-32` (‏`WL-649`، الحالاتُ P1 وP2): ما يجعلُ مرشَّحاً أميناً في CommonMark غيرَ أمينٍ حينَ يعرضُه GitHub (‏GFM):
+ * (١) HTML خامٌّ — وسمٌ يُفتَحُ ولا يُغلَقُ يلفُّ ما بعدَه أو يُخفى؛ (٢) `~~` بعددٍ فرديّ — الأصلُ يُشطَبُ والقصُّ يُظهِرُ
+ * المحدِّدَ حرفاً؛ (٣) قصٌّ داخلَ رابطٍ آليٍّ مجرَّد — GitHub يربطُ البادئةَ إلى **هدفٍ آخر** (‏مقيس بـ`POST /markdown`:
+ * ‏`see https://example.` ⇒ ‏`href="https://example"`). المرشَّحُ الخطِرُ يُرفَض؛ والاحتياطُ المُهرَّبُ لا يُربَط.
+ * @param {string} orig @param {string} candidate @param {number} cut
+ * @returns {boolean}
+ */
+export function gfmHazard(orig, candidate, cut) {
+  if (markdownProfile(candidate).fmt.some((f) => f.includes('h'))) return true;
+  if ((candidate.match(/~~+/gu) ?? []).length % 2 === 1) return true;
+  for (const m of orig.matchAll(BARE_URL)) {
+    if (m.index < cut && cut < m.index + m[0].length) return true;
+  }
+  return false;
+}
+
+/**
  * ‏`DOC-32` (‏`WL-620`): ما يراه القارئ — حرفاً حرفاً — بمحلِّلِ CommonMark الحقيقيّ (‏`commonmark`، لا تقليد).
  * لكلِّ حرفٍ ظاهرٍ وسمُ تنسيقِه: ‏`s` غامق، `e` مائل، `l` رابط، `i` صورة، `c` كود، `h` HTML خامّ — مجموعةً مرتّبة
  * (‏`***x***` يُعرَضُ غامقاً مائلاً أيّاً كانَ ترتيبُ التداخل). الكتلُ (‏فقرة، عنوان…) لا تُوسَم.
@@ -1060,7 +1101,7 @@ export function markdownProfile(md) {
     link: 'l',
     image: 'i',
   });
-  const walker = commonMark.parse(md).walker();
+  const walker = commonMark.parse(inlineContext(md)).walker();
   for (let ev = walker.next(); ev; ev = walker.next()) {
     const node = ev.node;
     const tag = tags[node.type];
@@ -1180,7 +1221,8 @@ export function clipMarkdown(text, n) {
       if (
         markdownProfile(candidate).text.length > 0 &&
         clipIsFaithful(text, candidate) &&
-        clipIsClosed(candidate)
+        clipIsClosed(candidate) &&
+        !gfmHazard(text, candidate, cut)
       )
         return candidate;
     }
@@ -1195,7 +1237,13 @@ export function clipMarkdown(text, n) {
  * @returns {string}
  */
 export function visibleNormalized(md) {
-  return markdownProfile(md).text.join('').replace(/\s+/gu, ' ').trim();
+  const p = markdownProfile(md);
+  // ‏`WL-649`: وسومُ HTML الخامُّ لا تُرى، و`~~` المزدوجةُ محدِّدُ شطبٍ في GFM لا حرف — فلا يُظهِرُها الاحتياط.
+  const seen = p.text.filter((_, i) => !(p.fmt[i] ?? '').includes('h')).join('');
+  const tildes = (seen.match(/~~+/gu) ?? []).length;
+  return (tildes > 0 && tildes % 2 === 0 ? seen.replace(/~~+/gu, '') : seen)
+    .replace(/\s+/gu, ' ')
+    .trim();
 }
 
 /**

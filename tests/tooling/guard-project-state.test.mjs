@@ -26,6 +26,7 @@ import {
   clipIsFaithful,
   clipIsClosed,
   clipFallback,
+  gfmHazard,
   visibleNormalized,
   markdownProfile,
   splitTableCells,
@@ -1828,13 +1829,29 @@ test('DOC-32/WL-619 — الملخّصُ المُلتزَم: سطرُ اللوح
 });
 
 /**
+ * ‏`WL-649`: المرجعُ يقيسُ **السياقَ السطريّ** (‏خليّةُ جدول) بقاعدةٍ مستقلّةٍ عن تعبيرِ `BLOCK_START` في الإنتاج: إن لم تكن
+ * الكتلةُ الأولى فقرةً هُرِّبَ ما يصنعُها — علامةُ الترقيمِ بعدَ الأرقامِ في قائمةٍ مرقّمة، وإلّا أوّلُ حرف.
+ * @param {string} md
+ * @returns {string}
+ */
+function oracleInline(md) {
+  const s = md.replace(/^[ \t]+/u, '');
+  const first = new CmParser().parse(s).firstChild;
+  if (s === '' || (first !== null && first.type === 'paragraph')) return s;
+  const digits = /^\d+/u.exec(s);
+  if (first?.type === 'list' && digits !== null)
+    return `${digits[0]}\\${s.slice(digits[0].length)}`;
+  return `\\${s}`;
+}
+
+/**
  * ‏`DOC-32` (‏`WL-620`): مرجعٌ مستقلٌّ عن `markdownProfile` — يُخرِجُ CommonMark HTML ثمّ يُفكِّكُه وسماً وسماً
  * (‏`<strong>` `<em>` `<code>` `<a>`)، فلا يتّكئُ على مشّاءِ الشجرةِ الذي في الوحدة. لكلِّ حرفٍ ظاهرٍ وسمُه.
  * @param {string} md
  * @returns {Array<[string, string]>}
  */
 function htmlOracle(md) {
-  const html = new CmHtml().render(new CmParser().parse(md));
+  const html = new CmHtml().render(new CmParser().parse(oracleInline(md)));
   const ent = /** @type {Record<string, string>} */ ({
     '&amp;': '&',
     '&lt;': '<',
@@ -2036,4 +2053,72 @@ test('DOC-32/WL-630 — الاحتياط: الطولُ ≤ n، سطرٌ واحد
     }
   // ‏الاحتياطُ يُبلَغُ فعلاً في هذا المولِّد — وإلّا لم يُختبَرْ عقدُه عبرَ `clipMarkdown`.
   assert.ok(fallbacks > 0, `لم يُبلَغِ الاحتياطُ عبرَ clipMarkdown (‏${total} حالة)`);
+});
+
+/**
+ * ‏`DOC-32`/`DOC-33` (‏`WL-649`): الحالاتُ الأربعُ المعروفةُ للقصّ مقيسةً بعقدِ **الخليّةِ السطريّة في GFM**. الطفرةُ
+ * حاضرةٌ في الاختبارِ نفسِه: المرشَّحُ الخطِرُ أمينٌ عندَ CommonMark (‏`clipIsFaithful` وحدَه يقبلُه)، فلولا `gfmHazard`
+ * لخرجَ كما هو — والتوكيدُ يُثبِتُ الأمرَين.
+ */
+test('DOC-32/WL-649 — P1: HTML خامٌّ لا يُقَصُّ داخلَه، والاحتياطُ يُسقِطُ الوسومَ (‏طفرة)', () => {
+  for (const [orig, n, bad] of /** @type {Array<[string, number, string]>} */ ([
+    ['abc <kbd>Ctrl</kbd> and more text here', 12, 'abc <kbd>Ctr'],
+    ['see <span>inner text</span> after', 15, 'see <span>inner'],
+  ])) {
+    assert.equal(clipIsFaithful(orig, bad), true, `CommonMark وحدَه يقبلُ ${bad}`);
+    assert.equal(gfmHazard(orig, bad, bad.length), true, bad);
+    const r = clipMarkdown(orig, n);
+    assert.ok(!/</u.test(r), `وسمٌ في الناتج: ${r}`);
+    assert.ok(visibleNormalized(orig).startsWith(visibleNormalized(r)), r);
+    assertFallbackContract(orig, n, r);
+  }
+});
+
+test('DOC-32/WL-649 — P2: `~~` فرديّةٌ مرفوضة، والاحتياطُ لا يُظهِرُ محدِّدَ الشطب (‏طفرة)', () => {
+  const orig = 'a ~~struck~~ tail text';
+  assert.equal(clipIsFaithful(orig, 'a ~~struck'), true);
+  assert.equal(gfmHazard(orig, 'a ~~struck', 10), true);
+  assert.equal(gfmHazard(orig, 'a ~~struck~~', 12), false);
+  const r = clipMarkdown(orig, 10);
+  assert.ok(!r.includes('~'), r);
+  assert.equal(visibleNormalized(orig), 'a struck tail text');
+  assert.ok(visibleNormalized(orig).startsWith(visibleNormalized(r)), r);
+});
+
+test('DOC-32/WL-649 — الرابطُ الآليُّ المجرَّد لا يُقَصُّ داخلَه (‏GitHub كانَ يربطُ البادئةَ إلى هدفٍ آخر)', () => {
+  for (const [orig, n] of /** @type {Array<[string, number]>} */ ([
+    ['see https://example.com/path end', 20],
+    ['see www.example.com/x end', 18],
+    ['go http://a.b/c/d/e/f now', 12],
+  ])) {
+    const bad = orig.slice(0, n);
+    assert.equal(clipIsFaithful(orig, bad), true, `CommonMark وحدَه يقبلُ ${bad}`);
+    assert.equal(gfmHazard(orig, bad, n), true, bad);
+    const r = clipMarkdown(orig, n);
+    // ‏إمّا قَطعٌ قبلَ الرابط، وإمّا احتياطٌ مُهرَّبٌ لا يربطُه GFM (‏`https\:\/\/`، `www\.`).
+    assert.ok(!/(?:https?:\/\/|www\.)/u.test(r), r);
+    assert.ok(visibleNormalized(orig).startsWith(visibleNormalized(r)), r);
+  }
+  // ‏قصٌّ بعدَ نهايةِ الرابطِ آمن.
+  assert.equal(gfmHazard('see https://x.y done', 'see https://x.y do', 18), false);
+});
+
+test('DOC-32/WL-649 — P4: علامةُ الكتلةِ في البداية تُقاسُ سطريّاً؛ السياجُ لا يُخرِجُ قصّاً فارغاً (‏طفرة)', () => {
+  const fence = '```js code here and more';
+  const r = clipMarkdown(fence, 10);
+  assert.ok(visibleNormalized(r).length > 0, `قصٌّ فارغ: ${JSON.stringify(r)}`);
+  assert.ok(visibleNormalized(fence).startsWith(visibleNormalized(r)), r);
+  assert.equal(visibleNormalized(fence).slice(0, 3), '```');
+  for (const s of [
+    '# heading text',
+    '- list item x',
+    '1. numbered y',
+    '> quoted text',
+    '--- an end',
+  ]) {
+    assert.ok(visibleNormalized(s).startsWith(s.slice(0, 2)), s);
+    const c = clipMarkdown(`${s} padding padding`, 10);
+    assert.ok(visibleNormalized(`${s} padding padding`).startsWith(visibleNormalized(c)), c);
+    assert.ok(visibleNormalized(c).length > 0, s);
+  }
 });
