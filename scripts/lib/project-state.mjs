@@ -1041,54 +1041,52 @@ export function tokenizeInline(text) {
 const commonMark = new CommonMarkParser();
 
 /**
- * ‏`DOC-32` (‏`WL-649`، الحالةُ P4): ما يُقَصُّ يُعرَضُ في خليّةِ جدولٍ أو بعدَ نصٍّ في سطرِ قائمة — **سياقٌ سطريٌّ لا كتلة**؛
- * فعلامةُ بدايةِ كتلةٍ (‏`#`، `>`، `- `، `1.`، سياجُ كودٍ، فاصل) تُعرَضُ هناك حرفاً. ومحلِّلُ مستندٍ كاملٍ كانَ يقرؤها
- * كتلةً: سياجُ ```` ``` ```` في أوّلِ العنوانِ جعلَ الظاهرَ كلَّه كوداً كتليّاً فخرجَ القصُّ **فارغاً**. تُهرَّبُ العلامةُ
- * للقياسِ وحدَه (‏الأصلُ والمرشَّحُ معاً) فيُقاسانِ كما يُعرَضان؛ والنصُّ المُعادُ لا يُمَسّ.
+ * ‏`DOC-32` (‏`WL-649`، P4 ومراجعة D1): ما يُقَصُّ يُعرَضُ **سطريّاً** — خليّةُ جدولٍ في §1 أو بعدَ نصٍّ في سطرِ قائمة — فعلامةُ
+ * بدايةِ كتلةٍ (‏`#`، `>`، `- `، `1.`، سياجُ كود، كتلةُ HTML) تُعرَضُ هناك حرفاً أو HTML سطريّاً. ومحلِّلُ مستندٍ كاملٍ يقرؤها كتلة:
+ * سياجٌ في أوّلِ العنوانِ جعلَ الظاهرَ كوداً كتليّاً فارغاً، وتعليقُ HTML في أوّلِه جعلَه كتلةَ HTML بلا نصّ. يُسبَقُ المصدرُ
+ * للقياسِ وحدَه بفراغٍ غيرِ منكسر (‏U+00A0): ليس فراغاً بادئاً عندَ CommonMark فلا تبدأُ كتلة، وهو «فراغُ يونيكود» في قواعدِ
+ * التوكيد كبدايةِ السطر — ثمّ يُحذَفُ من الملمح. **`cell`:** في خليّةِ جدولِ GFM يصيرُ `\|` حرفَ `|` قبلَ التحليلِ السطريّ
+ * (‏حتى داخلَ الكود)، والعنوانُ يُهرَّبُ `|`ه قبلَ القصّ.
  */
-const BLOCK_START =
-  /^(?:#{1,6}(?=[ \t]|$)|>|[-+*](?=[ \t]|$)|\d{1,9}[.)](?=[ \t]|$)|`{3,}|~{3,}|(?:[-*_][ \t]*){3,}$)/u;
+const INLINE_SENTINEL = '\u00a0';
 
-/** @param {string} md @returns {string} */
-function inlineContext(md) {
-  const s = md.replace(/^[ \t]+/u, '');
-  const m = BLOCK_START.exec(s);
-  if (m === null) return s;
-  if (/^\d/u.test(m[0])) {
-    const k = m[0].length - 1;
-    return `${s.slice(0, k)}\\${s.slice(k)}`;
-  }
-  return `\\${s}`;
-}
+/** @typedef {{ cell?: boolean }} ClipContext */
 
-/** روابطُ GFM الآليّةُ المجرَّدة (‏بلا `<…>`): ما يربطُه GitHub وحدَه ولا يعرفُه CommonMark. */
-const BARE_URL = /(?:https?:\/\/|www\.)[^\s<]*/giu;
+/** رمزٌ (‏ما بينَ فراغَين) يربطُه GitHub آليّاً أو قد يربطُه إن قُصَّ: بريدٌ و`mailto:` و`https?://` و`www.` (‏و`:` عامّةً). */
+const LINKISH = /[@:]|www\./u;
 
 /**
- * ‏`DOC-32` (‏`WL-649`، الحالاتُ P1 وP2): ما يجعلُ مرشَّحاً أميناً في CommonMark غيرَ أمينٍ حينَ يعرضُه GitHub (‏GFM):
- * (١) HTML خامٌّ — وسمٌ يُفتَحُ ولا يُغلَقُ يلفُّ ما بعدَه أو يُخفى؛ (٢) `~~` بعددٍ فرديّ — الأصلُ يُشطَبُ والقصُّ يُظهِرُ
- * المحدِّدَ حرفاً؛ (٣) قصٌّ داخلَ رابطٍ آليٍّ مجرَّد — GitHub يربطُ البادئةَ إلى **هدفٍ آخر** (‏مقيس بـ`POST /markdown`:
- * ‏`see https://example.` ⇒ ‏`href="https://example"`). المرشَّحُ الخطِرُ يُرفَض؛ والاحتياطُ المُهرَّبُ لا يُربَط.
+ * ‏`DOC-32` (‏`WL-649`): ما يجعلُ مرشَّحاً أميناً في CommonMark غيرَ أمينٍ حينَ يعرضُه GitHub (‏GFM) — **رفضٌ محافظ لا نمذجة**:
+ * (١) `<` — HTML خامٌّ يُفتَحُ ولا يُغلَق؛ (٢) أيُّ `~` — GFM يشطبُ بـ`~` و`~~` بقواعدِ جوارٍ لا يعرفُها CommonMark؛ (٣) قطعٌ
+ * داخلَ رمزٍ فيه `@` أو `:` أو `www.` — GitHub يربطُ البادئةَ إلى **هدفٍ آخر** (‏مقيس: `see https://example.` ⇒
+ * ‏`href="https://example"`، و`foo@example.c` ⇒ ‏`mailto:foo@example.c`). المرشَّحُ الخطِرُ يُرفَضُ فيأخذُ الاحتياط.
  * @param {string} orig @param {string} candidate @param {number} cut
  * @returns {boolean}
  */
 export function gfmHazard(orig, candidate, cut) {
-  if (markdownProfile(candidate).fmt.some((f) => f.includes('h'))) return true;
-  if ((candidate.match(/~~+/gu) ?? []).length % 2 === 1) return true;
-  for (const m of orig.matchAll(BARE_URL)) {
-    if (m.index < cut && cut < m.index + m[0].length) return true;
-  }
-  return false;
+  if (/[<~]/u.test(candidate)) return true;
+  if (
+    cut <= 0 ||
+    cut >= orig.length ||
+    /\s/u.test(orig[cut - 1] ?? ' ') ||
+    /\s/u.test(orig[cut] ?? ' ')
+  )
+    return false;
+  let i = cut;
+  while (i > 0 && !/\s/u.test(orig[i - 1] ?? ' ')) i -= 1;
+  let j = cut;
+  while (j < orig.length && !/\s/u.test(orig[j] ?? ' ')) j += 1;
+  return LINKISH.test(orig.slice(i, j));
 }
 
 /**
  * ‏`DOC-32` (‏`WL-620`): ما يراه القارئ — حرفاً حرفاً — بمحلِّلِ CommonMark الحقيقيّ (‏`commonmark`، لا تقليد).
  * لكلِّ حرفٍ ظاهرٍ وسمُ تنسيقِه: ‏`s` غامق، `e` مائل، `l` رابط، `i` صورة، `c` كود، `h` HTML خامّ — مجموعةً مرتّبة
  * (‏`***x***` يُعرَضُ غامقاً مائلاً أيّاً كانَ ترتيبُ التداخل). الكتلُ (‏فقرة، عنوان…) لا تُوسَم.
- * @param {string} md
+ * @param {string} md @param {ClipContext} [ctx]
  * @returns {{ text: string[], fmt: string[] }}
  */
-export function markdownProfile(md) {
+export function markdownProfile(md, ctx = {}) {
   /** @type {string[]} */
   const text = [];
   /** @type {string[]} */
@@ -1101,7 +1099,8 @@ export function markdownProfile(md) {
     link: 'l',
     image: 'i',
   });
-  const walker = commonMark.parse(inlineContext(md)).walker();
+  const src = (ctx.cell === true ? md.replace(/\\\|/gu, '|') : md).replace(/^[ \t]+/u, '');
+  const walker = commonMark.parse(INLINE_SENTINEL + src).walker();
   for (let ev = walker.next(); ev; ev = walker.next()) {
     const node = ev.node;
     const tag = tags[node.type];
@@ -1125,6 +1124,11 @@ export function markdownProfile(md) {
       fmt.push(f);
     }
   }
+  // ‏الحارسُ السطريُّ (‏U+00A0) أوّلُ حرفٍ ظاهرٍ دائماً — يُحذَفُ فلا يدخلُ المقارنة.
+  if (text[0] === INLINE_SENTINEL) {
+    text.shift();
+    fmt.shift();
+  }
   return { text, fmt };
 }
 
@@ -1132,12 +1136,12 @@ export function markdownProfile(md) {
  * ‏`DOC-32`: هل `clip` قصٌّ أمينٌ لـ`orig`؟ ما يظهرُ من `clip` بادئةٌ لما يظهرُ من `orig` حرفاً حرفاً **بالتنسيقِ نفسِه**
  * (‏`exact`) أو بتنسيقٍ لا يزيدُ عليه (‏`subset` — مسارُ الاحتياطِ وحدَه). علامةٌ يتيمةٌ تظهرُ حرفاً (‏`*` أو backtick)
  * لم يكن في الأصلِ هناك، وتوكيدٌ مزاوَجٌ خطأً يُبدِّلُ وسمَ الحرف — فكلاهما يُسقِطُ الفحص.
- * @param {string} orig @param {string} clip @param {'exact' | 'subset'} [mode]
+ * @param {string} orig @param {string} clip @param {'exact' | 'subset'} [mode] @param {ClipContext} [ctx]
  * @returns {boolean}
  */
-export function clipIsFaithful(orig, clip, mode = 'exact') {
-  const o = markdownProfile(orig);
-  const c = markdownProfile(clip);
+export function clipIsFaithful(orig, clip, mode = 'exact', ctx = {}) {
+  const o = markdownProfile(orig, ctx);
+  const c = markdownProfile(clip, ctx);
   if (c.text.length > o.text.length) return false;
   for (let i = 0; i < c.text.length; i += 1) {
     if (c.text[i] !== o.text[i]) return false;
@@ -1189,10 +1193,10 @@ function clipPrefix(text, at) {
  */
 const CLOSURE_PROBE = ' x* x** x*** x` x`` x```';
 
-/** @param {string} clip @returns {boolean} */
-export function clipIsClosed(clip) {
-  const a = markdownProfile(clip);
-  const b = markdownProfile(clip + CLOSURE_PROBE);
+/** @param {string} clip @param {ClipContext} [ctx] @returns {boolean} */
+export function clipIsClosed(clip, ctx = {}) {
+  const a = markdownProfile(clip, ctx);
+  const b = markdownProfile(clip + CLOSURE_PROBE, ctx);
   return a.text.every((ch, i) => b.text[i] === ch && b.fmt[i] === a.fmt[i]);
 }
 
@@ -1207,10 +1211,10 @@ const CLOSERS = ['', '*', '**', '***', '****', '*****', '******'];
  * والمرشَّحُ يجبُ أن يكونَ **مُغلَقاً** (‏`clipIsClosed`): لا علامةَ حرفيّةً يتيمةً تُزاوِجُ ما يُلصَقُ بعدَه.
  * **الاحتياط** (‏إن لم تصحَّ بادئةٌ في نصفِ الحدِّ الأخير): النصُّ الظاهرُ مُطبَّعَ الفراغِ مُهرَّباً بلا تنسيق، بطولٍ ≤ `n`
  * (‏`clipFallback`) — يُسقِطُ تنسيقاً ولا يُضيفُه. وفي المسارِ الرئيسيّ قد يزيدُ الناتجُ على `n` بطولِ المُغلِقاتِ وحدَها.
- * @param {string} text @param {number} n
+ * @param {string} text @param {number} n @param {ClipContext} [ctx]
  * @returns {string}
  */
-export function clipMarkdown(text, n) {
+export function clipMarkdown(text, n, ctx = {}) {
   if (text.length <= n) return text;
   // ‏لا يُرجَعُ أكثرَ من نصفِ الحدّ: بادئةٌ أمينةٌ أقصرُ (‏حتى «**» حرفيّةً) أسوأُ من الاحتياطِ المُهرَّب.
   for (let cut = n; cut > 0 && cut * 2 >= n; cut -= 1) {
@@ -1219,29 +1223,29 @@ export function clipMarkdown(text, n) {
     for (const closers of [guess, ...CLOSERS.filter((c) => c !== guess)]) {
       const candidate = prefix + closers;
       if (
-        markdownProfile(candidate).text.length > 0 &&
-        clipIsFaithful(text, candidate) &&
-        clipIsClosed(candidate) &&
+        markdownProfile(candidate, ctx).text.length > 0 &&
+        clipIsFaithful(text, candidate, 'exact', ctx) &&
+        clipIsClosed(candidate, ctx) &&
         !gfmHazard(text, candidate, cut)
       )
         return candidate;
     }
   }
-  return clipFallback(text, n);
+  return clipFallback(text, n, ctx);
 }
 
 /**
  * ‏`DOC-32` (‏`WL-630`): النصُّ الظاهرُ مُطبَّعَ الفراغ — كلُّ سلسلةِ فراغٍ (‏ومنها سطرٌ جديدٌ من HTML خامٍّ أو كسرُ سطرٍ
  * صلب) فراغٌ واحد، ولا فراغَ في الطرفَين. هو ما يَعِدُ به الاحتياط.
- * @param {string} md
+ * ‏`WL-649`: وسومُ HTML الخامُّ (‏`h`) لا تُرى فلا تدخلُه.
+ * @param {string} md @param {ClipContext} [ctx]
  * @returns {string}
  */
-export function visibleNormalized(md) {
-  const p = markdownProfile(md);
-  // ‏`WL-649`: وسومُ HTML الخامُّ لا تُرى، و`~~` المزدوجةُ محدِّدُ شطبٍ في GFM لا حرف — فلا يُظهِرُها الاحتياط.
-  const seen = p.text.filter((_, i) => !(p.fmt[i] ?? '').includes('h')).join('');
-  const tildes = (seen.match(/~~+/gu) ?? []).length;
-  return (tildes > 0 && tildes % 2 === 0 ? seen.replace(/~~+/gu, '') : seen)
+export function visibleNormalized(md, ctx = {}) {
+  const p = markdownProfile(md, ctx);
+  return p.text
+    .filter((_, i) => !(p.fmt[i] ?? '').includes('h'))
+    .join('')
     .replace(/\s+/gu, ' ')
     .trim();
 }
@@ -1251,17 +1255,36 @@ export function visibleNormalized(md) {
  * نحوَ `2n`، وينسخُ سطراً جديداً خامّاً (‏يكسرُ خليّةَ الجدول)، ويبدأُ بفراغٍ يبتلعُه العرض. الآن: **الطولُ ≤ `n`**،
  * سطرٌ واحد، وما يظهرُ منه بادئةٌ لـ`visibleNormalized(text)` بلا تنسيق. فارغٌ فقط إن كانَ `n` أقلَّ من طولِ
  * أوّلِ حرفٍ مُهرَّب (‏`n = 1` وأوّلُه علامةُ ترقيم) — والمستدعي يضعُ `—`.
- * @param {string} text @param {number} n
+ * ‏`WL-649` (‏مراجعة D2–D4): **يقفُ قبلَ أوّلِ `~`** — شطبُ GFM يُسقِطُ المحدِّدَ أو يُبقيه بقواعدِ جوارٍ لا يعرفُها CommonMark،
+ * وما قبلَ أوّلِ `~` ظاهرٌ كما هو في الحالَين؛ و**لا يقطعُ رمزاً فيه `@`** (‏الهروبُ لا يمنعُ ربطَ البريدِ في GFM، فبادئتُه تُربَطُ
+ * إلى هدفٍ آخر) — يتراجعُ إلى أوّلِه.
+ * @param {string} text @param {number} n @param {ClipContext} [ctx]
  * @returns {string}
  */
-export function clipFallback(text, n) {
-  let out = '';
-  for (const ch of visibleNormalized(text)) {
-    const piece = /[!-/:-@[-`{-~]/u.test(ch) ? `\\${ch}` : ch;
-    if (out.length + piece.length > n) break;
-    out += piece;
+export function clipFallback(text, n, ctx = {}) {
+  const all = [...visibleNormalized(text, ctx)];
+  const tilde = all.indexOf('~');
+  const vis = tilde < 0 ? all : all.slice(0, tilde);
+  let k = 0;
+  let len = 0;
+  for (; k < vis.length; k += 1) {
+    const ch = /** @type {string} */ (vis[k]);
+    const piece = /[!-/:-@[-`{-~]/u.test(ch) ? 2 : ch.length;
+    if (len + piece > n) break;
+    len += piece;
   }
-  return out.trimEnd();
+  if (k > 0 && k < all.length && all[k] !== ' ' && all[k - 1] !== ' ') {
+    let i = k;
+    while (i > 0 && all[i - 1] !== ' ') i -= 1;
+    let j = k;
+    while (j < all.length && all[j] !== ' ') j += 1;
+    if (all.slice(i, j).includes('@')) k = i;
+  }
+  return vis
+    .slice(0, k)
+    .map((ch) => (/[!-/:-@[-`{-~]/u.test(ch) ? `\\${ch}` : ch))
+    .join('')
+    .trimEnd();
 }
 
 /**
@@ -1338,7 +1361,7 @@ export function renderHandoff(sources) {
   const partialRun = sorted.findIndex((entry) => !stateOf(entry).startsWith('🟨'));
   const shown = Math.max(8, partialRun === -1 ? sorted.length : partialRun);
   for (const entry of sorted.slice(0, shown)) {
-    const title = clipMarkdown(entry.title.replace(/\|/gu, '\\|'), 180);
+    const title = clipMarkdown(entry.title.replace(/\|/gu, '\\|'), 180, { cell: true }) || '—';
     out.push(
       `| \`${entry.id}\` | ${entry.date} | ${title} | ${stateOf(entry).replace(/\|/gu, '\\|')} |`,
     );
