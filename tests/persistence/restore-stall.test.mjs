@@ -11,7 +11,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import pg from 'pg';
 import { createBackup } from '../../scripts/backup.mjs';
 import { skipWithoutDatabase } from '../helpers/pg.mjs';
@@ -23,6 +23,18 @@ import {
   l78TargetImage,
   l78Url,
 } from '../helpers/live78-restore.mjs';
+import { resolvePgTool } from '../../scripts/lib/pg-tools.mjs';
+// ‏`WL-651`: أدواتُ اختباراتِ وصلةِ الإدارة (‏`tests/helpers/restore-admin-cli.mjs`) لاختبارِ ضغطِ الرجوعِ أدناه — هنا لا في
+// `restore-admin-partition.test.mjs` لأنّ ذاكَ تجاوزَ بها حدَّ الملفِّ في CI (‏120 ث؛ محلّيّاً 107).
+import {
+  LIMITS_ENV,
+  assertBoundedFailure,
+  productionSource as adminProductionSource,
+  runCli as runAdminCli,
+  serverState,
+  until,
+  wrappedRestoreTool,
+} from '../helpers/restore-admin-cli.mjs';
 
 const CLI = new URL('../../scripts/restore.mjs', import.meta.url).pathname;
 /** حدُّ انتظارِ الأداةِ في الاختبار: أضعافُ مجموعِ الحدودِ المضبوطةِ أدناه، وأقلُّ كثيراً من «بلا حدّ». */
@@ -202,5 +214,93 @@ test(
     const r = await stallScenario('l78stallpost', { pattern: POST_PUMP_PATTERN });
     assert.match(r.stderr, /لا ردَّ من الخادمِ خلالَ 8000 ms/u, r.stderr);
     assert.doesNotMatch(r.stderr, /RESTORE_COMMIT_/u, r.stderr);
+  },
+);
+
+// ‏`WL-651` (‏`LIVE-78`): نقطةُ الانقسامِ المعلَّقةُ المعروفة (‏`WL-643`) — أوّلُ `COPY ` وبعدَه من خرجِ `pg_restore` أكثرُ من سعةِ
+// المخازن. مصدرُ الاختبارِ يتركُ بعدَها ≈ 148 KB فقط (‏قيسَ بالشرطِ المسبق) فيُلحَقُ بخرجِ `pg_restore` ≈ 420 KB تعليقاتٍ
+// (‏كما في الضابطِ أعلاه) ليبقى ضغطُ الرجوعِ مضموناً لا رهناً بحجمِ المخازن. مقيسٌ قبلَ الإصلاح (‏`scripts/bench/restore-tcp-fault-probe.mjs --scenarios proxy-copy --diag`): 10/10
+// معلّقةٌ حتى مهلةِ المِسبار — `pg_restore` خرجَ (‏0) وبقيَ خرجُه في الأنبوب فلا `close`، و`writableNeedDrain` صادقٌ طوالَها
+// فأعفاه حارسُ الضخّ، والخلفيّةُ «idle in transaction» بلا حدِّ خمول، والقفلُ ممسوك.
+const BP_PATTERN = 'COPY ';
+const BP_MIN_TAIL_BYTES = 262_144;
+
+/**
+ * الشرطُ المسبقُ المعاكسُ لـ`assertStallPointLeavesSmallTail`: بعدَ أوّلِ ظهورٍ للنمطِ ما يملأُ المخازنَ يقيناً.
+ * @param {string} dump
+ * @param {string} pattern
+ * @param {number} minRemaining
+ * @param {string} [tool]
+ */
+function assertStallPointLeavesLargeTail(
+  dump,
+  pattern,
+  minRemaining,
+  tool = resolvePgTool('pg_restore'),
+) {
+  const r = spawnSync(tool, ['--no-owner', '--file', '-', dump], {
+    maxBuffer: 1 << 28,
+    encoding: 'utf8',
+  });
+  assert.equal(r.status, 0, `تعذّرَ قياسُ خرجِ pg_restore: ${r.stderr}`);
+  const at = r.stdout.indexOf(pattern);
+  assert.ok(at >= 0, `الشرطُ المسبق: «${pattern}» غيرُ موجودٍ في خرجِ pg_restore`);
+  const remaining = Buffer.byteLength(r.stdout.slice(at));
+  assert.ok(
+    remaining >= minRemaining,
+    `الشرطُ المسبق: بعدَ «${pattern}» ${remaining} بايتاً فقط (‏الحدّ الأدنى ${minRemaining}) — لا ضغطَ رجوعٍ مضمون؛ كبِّرِ المصدر.`,
+  );
+  return remaining;
+}
+
+test(
+  'WL-651 LIVE-78: انقسامٌ صامتٌ عندَ أوّلِ COPY والخرجُ أكبرُ من المخازن ⇒ ضغطُ رجوعٍ بلا ردّ ⇒ حدُّ الخطوةِ يقتلُ الضخَّ بلا COMMIT (‏كان: تعليقٌ بلا حدّ والهدفُ مقفول)',
+  { skip: skipWithoutDatabase, timeout: 110_000 },
+  async () => {
+    const { fixture, dump } = await adminProductionSource('l78bpstall');
+    const target = await l78BusyTarget('l78bpstallt');
+    const proxy = await startFaultProxy({
+      host: '127.0.0.1',
+      port: Number(new URL(l78AdminUrl()).port || 5432),
+    });
+    let proxyOpen = true;
+    try {
+      const tool = wrappedRestoreTool(
+        fixture.dir,
+        `"$REAL" "$@" || exit $?\n` +
+          `i=0; while [ $i -lt 4000 ]; do printf -- '-- WL-651 pad %0100d\\n' 0; i=$((i+1)); done`,
+      );
+      const tail = assertStallPointLeavesLargeTail(dump, BP_PATTERN, BP_MIN_TAIL_BYTES, tool);
+      const before = await l78TargetImage(target.pool);
+      let fired = false;
+      void proxy.severOn(BP_PATTERN, { mode: 'stall', thenStallAll: true }).then(() => {
+        fired = true;
+      });
+      const url = new URL(proxy.urlFor(l78AdminUrl()));
+      url.searchParams.set('sslmode', 'disable');
+      const r = await runAdminCli([dump, '--database', target.name, '--force'], {
+        DATABASE_URL: url.toString(),
+        PG_RESTORE: tool,
+        ...LIMITS_ENV,
+        RESTORE_PUMP_STALL_TIMEOUT_MS: '3000',
+      });
+      console.log(`# WL-651 tail=${tail} ms=${r.ms}`);
+      assert.ok(fired, `الانقسامُ لم يقع:\n${r.stdout}\n${r.stderr}`);
+      assertBoundedFailure(r);
+      assert.match(r.stderr, /psql لم يقرأْ مدخلَه \d+ ms \(‏حدُّ الخطوة 8000 ms\)/u, r.stderr);
+      // ‏الخادمُ يرى الانقطاعَ حينَ يُهدَمُ الوسيط (‏مقابسُه وحدَها حيّة) — ثمّ لا جلسةَ ولا قفلَ والهدفُ كما كان.
+      await proxy.close();
+      proxyOpen = false;
+      assert.ok(
+        await until(async () => (await serverState(target.name)).restoreSessions === 0, 15_000),
+        'جلسةُ الاستعادةِ ما زالت حيّة',
+      );
+      assert.equal((await serverState(target.name)).lockHolders, 0);
+      assert.equal(await l78TargetImage(target.pool), before, 'الهدفُ تغيّرَ بلا COMMIT');
+    } finally {
+      if (proxyOpen) await proxy.close();
+      await target.drop();
+      await fixture.cleanup();
+    }
   },
 );
