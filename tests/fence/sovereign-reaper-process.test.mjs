@@ -695,7 +695,7 @@ const root = new FenceRoot(async () => {
   c.on('error', () => {});
   await c.connect();
   return c;
-}, { lockTimeoutMs: 400 });
+}, { lockTimeoutMs: Number(process.env.XUUX_ROOT_LOCK_TIMEOUT_MS ?? 400) });
 await new SupervisorBootGate(root).start();
 for (const w of JSON.parse(process.env.XUUX_WORKERS)) {
   const key = pemKeyProvider(w.pem, w.workerId);
@@ -863,12 +863,13 @@ describe(
 
     /**
      * عمليّةُ جذرٍ تُصدِرُ وتُشغِّلُ الحافظ؛ والاختبارُ يدخلُ بدورِ العاملِ ويختمُ جلستَه (‏كإقلاعِ الحزام).
-     * @param {Array<'alpha' | 'beta'>} workers
+     * @param {Array<'alpha' | 'beta'>} workers @param {number} [lockTimeoutMs] `lock_timeout` لوصلاتِ الجذر
      */
-    const spawnRoot = async (workers) => {
+    const spawnRoot = async (workers, lockTimeoutMs = 400) => {
       const rc = child(['--input-type=module', '-e', ROOT_CHILD], {
         XUUX_ROOT_DATABASE_URL: rootUrl,
         XUUX_KEEPER_MS: '1000',
+        XUUX_ROOT_LOCK_TIMEOUT_MS: String(lockTimeoutMs),
         XUUX_WORKERS: JSON.stringify(
           workers.map((w) => ({ workerId: w, pem: h.keys[w].privateKeyPem })),
         ),
@@ -895,6 +896,27 @@ describe(
       return { rc, sessions };
     };
     /**
+     * ‏WL-558: تجديدٌ أُرسِلَ قبلَ SIGKILL يُنفِّذُه الخادمُ ويلتزمُ بعدَ موتِ العمليّة (‏لا يرى الخادمُ انقطاعَ العميلِ قبلَ أن
+     * يكتبَ إليه)، فيتقدّمُ `expires_at` تجديداً كاملاً بعدَ القتل. مهلةٌ ثابتةٌ (‏كانت 250 مث) تقرأُ قيمةً قديمةً إن تأخّرَ
+     * التجديدُ أكثرَ منها (‏قفلُ الصفِّ مع `reaper_tick`، أو حِملُ عنقودٍ مشترك) فتُضخَّمُ النافذةُ بفترةِ التجديد — هذا عينُ
+     * شذوذِ 1095.3 مث. القراءةُ بعدَ زوالِ كلِّ جلسةٍ للجذرِ من الخادمِ لا قبلَه؛ والحدُّ يُسقِطُ الاختبارَ بصوتٍ لا يُعلِّقُه.
+     */
+    const rootSessionsGone = async () => {
+      const t0 = Date.now();
+      for (;;) {
+        const n = Number(
+          (
+            await h.db.pool.query(
+              `SELECT count(*)::int AS n FROM pg_stat_activity WHERE application_name = 'xuux-wl546-root'`,
+            )
+          ).rows[0].n,
+        );
+        if (n === 0) return;
+        assert.ok(Date.now() - t0 < 10_000, `جلساتُ الجذرِ المقتولِ باقيةٌ على الخادم (‏${n})`);
+        await sleep(10);
+      }
+    };
+    /**
      * يقتلُ عمليّةَ الجذرِ بـSIGKILL ويقرأُ آخرَ expires_at (‏بعدَ مهلةٍ تُلزِمُ تجديداً كان على الطريق).
      * @param {ReturnType<typeof child>} rc @param {string[]} roles
      */
@@ -903,7 +925,7 @@ describe(
       rc.p.kill('SIGKILL');
       const ex = await rc.exited;
       assert.equal(ex.signal, 'SIGKILL', 'عمليّةُ الجذرِ قُتِلت فعلاً');
-      await sleep(250);
+      await rootSessionsGone();
       /** @type {Record<string, string>} */
       const exp = {};
       for (const r of roles) {
@@ -983,6 +1005,67 @@ describe(
       t.diagnostic(
         `pids test=${process.pid} root=${rc.p.pid} reaper=${reaper.p.pid}; window=${w.toFixed(1)}ms; stopped=${JSON.stringify(st)}`,
       );
+    });
+
+    test('WL-558: تجديدٌ على الطريقِ عندَ SIGKILL يلتزمُ بعدَ موتِ الجذر ⇒ killRoot يقرأُ expires_at بعدَ زوالِ جلساتِه، والنافذةُ < 1000 مث', async (t) => {
+      const reaper = startReaper(sovUrl);
+      await reaper.waitFor((e) => e.ev === 'connected', 10_000);
+      const { rc, sessions } = await spawnRoot(['alpha'], 5000);
+      const { role } = first(sessions);
+      await sleep(1500);
+      // ‏قفلُ صفِّ الاعتمادِ يحبسُ التجديدَ التاليَ (‏`renew_lease` يقفلُه FOR UPDATE)؛ يُحرَّرُ بعدَ القتلِ بـ600 مث — أبعدَ من
+      // ‏مهلةِ القراءةِ القديمة (‏250) ودونَ `lock_timeout` هذا الجذر (‏5000) — فيلتزمُ تجديدُ عمليّةٍ ميّتةٍ بعدَ ما كانت
+      // ‏القراءةُ القديمةُ تقرأ. حتميٌّ بلا نومٍ في الشرط: ننتظرُ الجلسةَ في انتظارِ القفل.
+      const lk = await h.db.pool.connect();
+      try {
+        await lk.query('BEGIN');
+        await lk.query('SELECT 1 FROM fence.credentials WHERE role_name = $1 FOR UPDATE', [role]);
+        const t0 = Date.now();
+        for (;;) {
+          const n = Number(
+            (
+              await h.db.pool.query(
+                `SELECT count(*)::int AS n FROM pg_stat_activity WHERE application_name = 'xuux-wl546-root' AND wait_event_type = 'Lock'`,
+              )
+            ).rows[0].n,
+          );
+          if (n > 0) break;
+          assert.ok(Date.now() - t0 < 5000, 'تجديدُ الجذرِ لم ينتظرِ القفلَ خلالَ 5 ث');
+          await sleep(2);
+        }
+        const kill = killRoot(rc, [role]);
+        await rc.exited;
+        const before = String((await cred(role)).expires_at);
+        await sleep(600);
+        await lk.query('COMMIT');
+        const exp = await kill;
+        const shift = Number(
+          (
+            await h.db.pool.query(
+              `SELECT (extract(epoch FROM $1::timestamptz - $2::timestamptz) * 1000)::float8 AS d`,
+              [exp[role], before],
+            )
+          ).rows[0].d,
+        );
+        // ‏الشرطُ المسبق: التجديدُ المحبوسُ التزمَ بعدَ القتل (‏وإلّا لم يُقَس ما يُدّعى).
+        assert.ok(
+          shift >= 500,
+          `تجديدُ الجذرِ الميّتِ التزمَ بعدَ القتل (‏إزاحة ${shift.toFixed(1)} مث)`,
+        );
+        assert.ok(await untilGone(role, WINDOW_S * 1000 + 3000), 'السياديُّ حصدَ بعدَ موتِ الجذر');
+        const w = await windowMs(role, String(exp[role]));
+        const stale = await windowMs(role, before);
+        assert.ok(w >= 0 && w < 1000, `النافذةُ بالانقضاءِ النهائيّ ${w.toFixed(1)} مث`);
+        assert.ok(stale >= 1000, `والقراءةُ القديمةُ كانت ستُضخِّمُها (‏${stale.toFixed(1)} مث)`);
+        t.diagnostic(
+          `WL-558 shift=${shift.toFixed(1)}ms window=${w.toFixed(1)}ms stale=${stale.toFixed(1)}ms`,
+        );
+      } finally {
+        await lk.query('ROLLBACK').catch(() => {});
+        lk.release();
+      }
+      const st = await stopReaper(reaper);
+      assert.equal(st.errors, 0);
     });
 
     test('اعتماداتٌ متعدّدة (‏alpha وbeta) في دورتين: كلُّها تُحصَدُ بعدَ قتلِ الجذر — عيّناتٌ للتوزيع', async (t) => {
