@@ -1,0 +1,41 @@
+1 ec=0 # pass 20 # fail 0  DIAG545 {"w":2,"expFromT0":5038}
+2 ec=0 # pass 20 # fail 0  DIAG545 {"w":3,"expFromT0":5015}
+3 ec=0 # pass 20 # fail 0  DIAG545 {"w":4,"expFromT0":5016}
+4 ec=0 # pass 20 # fail 0  DIAG545 {"w":1,"expFromT0":5017}
+5 ec=0 # pass 20 # fail 0  DIAG545 {"w":2,"expFromT0":5018}
+6 ec=0 # pass 20 # fail 0  DIAG545 {"w":3,"expFromT0":5015}
+== 1.log
+DIAG545tick {"at":1,"took":5,"due":5000,"ok":true,"reaped":0}
+DIAG545tick {"at":5016,"took":4,"due":19,"ok":true,"reaped":0}
+DIAG545tick {"at":5039,"took":105,"due":5000,"ok":true,"reaped":1}
+DIAG545 {"w":2,"expFromT0":5038}
+== 2.log
+DIAG545tick {"at":0,"took":2,"due":5000,"ok":true,"reaped":0}
+DIAG545tick {"at":5002,"took":3,"due":12,"ok":true,"reaped":0}
+DIAG545tick {"at":5017,"took":8,"due":5000,"ok":true,"reaped":1}
+DIAG545 {"w":3,"expFromT0":5015}
+== 3.log
+DIAG545tick {"at":0,"took":12,"due":5000,"ok":true,"reaped":0}
+DIAG545tick {"at":5012,"took":2,"due":4,"ok":true,"reaped":0}
+DIAG545tick {"at":5020,"took":103,"due":5000,"ok":true,"reaped":1}
+DIAG545 {"w":4,"expFromT0":5016}
+== 4.log
+DIAG545tick {"at":0,"took":3,"due":5000,"ok":true,"reaped":0}
+DIAG545tick {"at":5003,"took":1,"due":14,"ok":true,"reaped":0}
+DIAG545tick {"at":5018,"took":103,"due":5000,"ok":true,"reaped":1}
+DIAG545 {"w":1,"expFromT0":5017}
+== 5.log
+DIAG545tick {"at":1,"took":1,"due":5000,"ok":true,"reaped":0}
+DIAG545tick {"at":5002,"took":1,"due":16,"ok":true,"reaped":0}
+DIAG545tick {"at":5020,"took":104,"due":5000,"ok":true,"reaped":1}
+DIAG545 {"w":2,"expFromT0":5018}
+== 6.log
+DIAG545tick {"at":0,"took":3,"due":5000,"ok":true,"reaped":0}
+DIAG545tick {"at":5003,"took":2,"due":12,"ok":true,"reaped":0}
+DIAG545tick {"at":5017,"took":104,"due":5000,"ok":true,"reaped":1}
+DIAG545 {"w":3,"expFromT0":5015}
+== 7.log
+DIAG545tick {"at":0,"took":5,"due":5000,"ok":true,"reaped":0}
+DIAG545tick {"at":5005,"took":2,"due":13,"ok":true,"reaped":0}
+DIAG545tick {"at":5020,"took":104,"due":5000,"ok":true,"reaped":1}
+DIAG545 {"w":1,"expFromT0":5019}

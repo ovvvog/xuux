@@ -28,6 +28,7 @@ import {
 } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
+import { performance } from 'node:perf_hooks';
 
 import { createStrictHaltGuard, fileEpochFloor } from './halt-integrity.mjs';
 
@@ -595,6 +596,7 @@ export function startLapseReaper(reaper, options) {
     try {
       /** @type {LapseReapResult} */
       let r;
+      const calledAt = performance.now();
       try {
         r = await reaper.reapLapsed();
       } catch (error) {
@@ -613,7 +615,14 @@ export function startLapseReaper(reaper, options) {
       // جلسةٌ بقيت حيّةً بعدَ الإلغاء (‏unresolved) أو نتيجةٌ غيرُ ok ⇒ إعادةٌ قريبة لا انتظارُ الموعد.
       if (r?.ok !== true) return;
       const due = r.next_due_ms;
-      next = typeof due === 'number' && Number.isFinite(due) ? due : ceilingMs;
+      // ‏`WL-652`: الموعدُ يُحسَبُ داخلَ النداءِ قبلَ `COMMIT` والردّ — فما مضى بعدَه (‏تفريغُ WAL، الشبكة) كانَ يُضافُ
+      // إلى النوم: مقيسٌ تحتَ حملِ قرص — نداءٌ 214 ms أخّرَ الحصادَ 213 ms (‏والنافذةُ المُعلَنةُ نداءٌ واحدٌ لا اثنان).
+      // يُطرَحُ زمنُ النداءِ كلُّه (‏مدّةٌ محلّيّة، لا مقارنةَ ساعتين): الاستيقاظُ المبكّرُ آمن — القاعدةُ وحدَها تقرّرُ
+      // الانقضاء فتُعيدُ موعداً أقرب — والمتأخّرُ هو العيب.
+      next =
+        typeof due === 'number' && Number.isFinite(due)
+          ? Math.max(0, due - Math.round(performance.now() - calledAt))
+          : ceilingMs;
     } finally {
       // ‏الجدولةُ في finally: لا مسارَ (‏ولا استثناءَ غيرَ متوقَّع) يتركُ الحاصدَ بلا نداءٍ تالٍ إلا stop().
       schedule(next);

@@ -1,0 +1,40 @@
+1 ec=0 # pass 20 # fail 0  DIAG545 {"w":107,"expFromT0":5021}
+2 ec=1 # pass 19 # fail 1  DIAG545 {"w":48,"expFromT0":5098}
+3 ec=0 # pass 20 # fail 0  DIAG545 {"w":12,"expFromT0":5098}
+4 ec=0 # pass 20 # fail 0  DIAG545 {"w":72,"expFromT0":5110}
+5 ec=0 # pass 20 # fail 0  DIAG545 {"w":66,"expFromT0":5103}
+6 ec=0 # pass 20 # fail 0  DIAG545 {"w":11,"expFromT0":5103}
+DONE
+== 1.log
+DIAG545tick {"at":0,"took":6,"due":5000,"ok":true,"reaped":0}
+DIAG545tick {"at":5000,"took":121,"due":18,"ok":true,"reaped":0}
+DIAG545tick {"at":5127,"took":107,"due":5000,"ok":true,"reaped":1}
+DIAG545 {"w":107,"expFromT0":5021}
+== 2.log
+DIAG545tick {"at":0,"took":3,"due":5000,"ok":true,"reaped":0}
+DIAG545tick {"at":5000,"took":35,"due":97,"ok":true,"reaped":0}
+DIAG545tick {"at":5096,"took":43,"due":1,"ok":true,"reaped":0}
+DIAG545tick {"at":5145,"took":210,"due":5000,"ok":true,"reaped":1}
+DIAG545 {"w":48,"expFromT0":5098}
+== 3.log
+DIAG545tick {"at":0,"took":2,"due":5000,"ok":true,"reaped":0}
+DIAG545tick {"at":5000,"took":104,"due":97,"ok":true,"reaped":0}
+DIAG545tick {"at":5109,"took":221,"due":5000,"ok":true,"reaped":1}
+DIAG545 {"w":12,"expFromT0":5098}
+== 4.log
+DIAG545tick {"at":0,"took":4,"due":5000,"ok":true,"reaped":0}
+DIAG545tick {"at":5000,"took":71,"due":110,"ok":true,"reaped":0}
+DIAG545tick {"at":5110,"took":64,"due":0,"ok":true,"reaped":0}
+DIAG545tick {"at":5181,"took":201,"due":5000,"ok":true,"reaped":1}
+DIAG545 {"w":72,"expFromT0":5110}
+== 5.log
+DIAG545tick {"at":0,"took":4,"due":5000,"ok":true,"reaped":0}
+DIAG545tick {"at":5000,"took":163,"due":102,"ok":true,"reaped":0}
+DIAG545tick {"at":5169,"took":205,"due":5000,"ok":true,"reaped":1}
+DIAG545 {"w":66,"expFromT0":5103}
+== 6.log
+DIAG545tick {"at":0,"took":4,"due":5000,"ok":true,"reaped":0}
+DIAG545tick {"at":5001,"took":5,"due":101,"ok":true,"reaped":0}
+DIAG545tick {"at":5102,"took":4,"due":0,"ok":true,"reaped":0}
+DIAG545tick {"at":5113,"took":204,"due":5000,"ok":true,"reaped":1}
+DIAG545 {"w":11,"expFromT0":5103}
