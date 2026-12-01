@@ -7,7 +7,7 @@
 - **الأدلّة:** قبل الحقن+الإصلاح 4 فشل، بعدَه 1 (‏المحقون فقط)؛ الملفُّ 39/39 بلا حقن.
 - **ما لم يتمَّ ولماذا:** سببُ نافذةِ 1095 ms غيرُ محدَّد؛ لا اختبارَ ضغطٍ بعد؛ فرضيّةُ `reaper_health` عبرَ القواعدِ غيرُ مختبَرة (‏إصلاحُها هجرةٌ = قرارُ المالك).
 - **الديون:** لا دخولَ ولا خروج؛ `WL-558` يبقى مفتوحاً؛ `RISK-0054 = NO-GO`.
-- **الملفات المتأثرة:** `tests/fence/sovereign-reaper-process.test.mjs`، `docs/ops/wl558-clean-environment-diagnosis-2026-12-01.md`، `docs/roadmap/05-work-log.md`.
+- **الملفات المتأثرة:** `tests/fence/sovereign-reaper-process.test.mjs`، `docs/ops/wl558-clean-environment-diagnosis-2026-12-01.md`، `docs/roadmap/05-work-log.md`، `PROJECT_STATUS.md`، `docs/HANDOFF.md`.
 - **الـcommit:** يُسجَّلُ في الطلب.
 - **الأثر:** فشلٌ واحدٌ في اختبارٍ لم يعد يُسقِطُ ثلاثةً بعدَه فيُخفي السببَ الأصليّ.
 
