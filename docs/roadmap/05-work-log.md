@@ -7,7 +7,8 @@
 - **الأدلّة:** قبل الحقن+الإصلاح 4 فشل، بعدَه 1 (‏المحقون فقط)؛ الملفُّ 39/39 بلا حقن.
 - **ما لم يتمَّ ولماذا:** سببُ نافذةِ 1095 ms غيرُ محدَّد؛ لا اختبارَ ضغطٍ بعد؛ فرضيّةُ `reaper_health` عبرَ القواعدِ غيرُ مختبَرة (‏إصلاحُها هجرةٌ = قرارُ المالك).
 - **الديون:** لا دخولَ ولا خروج؛ `WL-558` يبقى مفتوحاً؛ `RISK-0054 = NO-GO`.
-- **الملفات المتأثرة:** `tests/fence/sovereign-reaper-process.test.mjs`، `docs/ops/wl558-clean-environment-diagnosis-2026-12-01.md`، `docs/roadmap/05-work-log.md`، `PROJECT_STATUS.md`، `docs/HANDOFF.md`.
+- **إلحاقٌ (‏2026-12-01، CI على `#654`):** فحصُ الثغرات (‏`audit:check`) أسقطَ الطلبَ بتبليغٍ نُشِرَ اليومَ (‏`GHSA-ghv9-86vm-4v8m`، `cross-spawn` < 7.1.0، حقنُ أوامرَ على Windows عندَ تشغيلِ ملفّاتِ batch؛ تبعيّةٌ تطويريّةٌ عبرَ `eslint`). رُفِعَ القفلُ وحدَه إلى `cross-spawn@7.1.2` (‏المدى `^7.0.6` نفسُه، التبعيّاتُ بلا تغيير، والفرقُ عن 7.1.0 تصليبٌ إضافيٌّ في مساراتِ Windows وحدَها — مقروءٌ سطراً سطراً). محلّياً بعدَ `npm ci` نظيف: `audit:check` صفرُ ثغرات، وSBOM مولَّدٌ (‏126 مكوّناً). لا إعفاءَ ولا تجاوز.
+- **الملفات المتأثرة:** `tests/fence/sovereign-reaper-process.test.mjs`، `docs/ops/wl558-clean-environment-diagnosis-2026-12-01.md`، `docs/roadmap/05-work-log.md`، `PROJECT_STATUS.md`، `docs/HANDOFF.md`، `package-lock.json`.
 - **الـcommit:** يُسجَّلُ في الطلب.
 - **الأثر:** فشلٌ واحدٌ في اختبارٍ لم يعد يُسقِطُ ثلاثةً بعدَه فيُخفي السببَ الأصليّ.
 
