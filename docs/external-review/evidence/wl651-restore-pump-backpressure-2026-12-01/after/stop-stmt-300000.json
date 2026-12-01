@@ -1,9 +1,7 @@
 {
   "args": {
     "rows": 300000,
-    "scenarios": [
-      "stop-stmt"
-    ],
+    "scenarios": ["stop-stmt"],
     "env": {
       "RESTORE_STEP_TIMEOUT_MS": "20000",
       "RESTORE_PUMP_STALL_TIMEOUT_MS": "5000",
@@ -20,11 +18,7 @@
     "kernel": "6.1.155",
     "cpus": 2,
     "memGB": 8,
-    "loadavg": [
-      0.5,
-      0.41,
-      0.46
-    ],
+    "loadavg": [0.5, 0.41, 0.46],
     "sysctl": {
       "tcp_keepalive_time": "7200",
       "tcp_keepalive_intvl": "75",

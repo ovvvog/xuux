@@ -1,9 +1,7 @@
 {
   "args": {
     "rows": 300000,
-    "scenarios": [
-      "proxy-copy"
-    ],
+    "scenarios": ["proxy-copy"],
     "env": {
       "RESTORE_STEP_TIMEOUT_MS": "20000",
       "RESTORE_PUMP_STALL_TIMEOUT_MS": "5000",
@@ -20,11 +18,7 @@
     "kernel": "6.1.155",
     "cpus": 2,
     "memGB": 8,
-    "loadavg": [
-      1.61,
-      1.45,
-      1.19
-    ],
+    "loadavg": [1.61, 1.45, 1.19],
     "sysctl": {
       "tcp_keepalive_time": "7200",
       "tcp_keepalive_intvl": "75",
@@ -83,9 +77,7 @@
           "lastRestoreStdoutBytes": 65536,
           "lastPsqlState": "S",
           "lastPsqlWchan": "do_poll.constprop.0",
-          "lastPsqlTxQueue": [
-            0
-          ]
+          "lastPsqlTxQueue": [0]
         },
         "events": [
           {
@@ -298,9 +290,7 @@
           "lastRestoreStdoutBytes": 49152,
           "lastPsqlState": "S",
           "lastPsqlWchan": "do_poll.constprop.0",
-          "lastPsqlTxQueue": [
-            0
-          ]
+          "lastPsqlTxQueue": [0]
         },
         "events": [
           {
@@ -513,9 +503,7 @@
           "lastRestoreStdoutBytes": 16384,
           "lastPsqlState": "S",
           "lastPsqlWchan": "do_poll.constprop.0",
-          "lastPsqlTxQueue": [
-            0
-          ]
+          "lastPsqlTxQueue": [0]
         },
         "events": [
           {
@@ -721,9 +709,7 @@
           "lastRestoreStdoutBytes": 65536,
           "lastPsqlState": "S",
           "lastPsqlWchan": "do_poll.constprop.0",
-          "lastPsqlTxQueue": [
-            0
-          ]
+          "lastPsqlTxQueue": [0]
         },
         "events": [
           {
@@ -936,9 +922,7 @@
           "lastRestoreStdoutBytes": 65536,
           "lastPsqlState": "S",
           "lastPsqlWchan": "do_poll.constprop.0",
-          "lastPsqlTxQueue": [
-            0
-          ]
+          "lastPsqlTxQueue": [0]
         },
         "events": [
           {

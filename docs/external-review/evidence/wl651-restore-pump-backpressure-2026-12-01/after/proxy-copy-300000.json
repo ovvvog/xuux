@@ -1,9 +1,7 @@
 {
   "args": {
     "rows": 300000,
-    "scenarios": [
-      "proxy-copy"
-    ],
+    "scenarios": ["proxy-copy"],
     "env": {
       "RESTORE_STEP_TIMEOUT_MS": "20000",
       "RESTORE_PUMP_STALL_TIMEOUT_MS": "5000",
@@ -20,11 +18,7 @@
     "kernel": "6.1.155",
     "cpus": 2,
     "memGB": 8,
-    "loadavg": [
-      0.28,
-      0.46,
-      0.6
-    ],
+    "loadavg": [0.28, 0.46, 0.6],
     "sysctl": {
       "tcp_keepalive_time": "7200",
       "tcp_keepalive_intvl": "75",
