@@ -863,7 +863,7 @@ describe(
 
     /**
      * عمليّةُ جذرٍ تُصدِرُ وتُشغِّلُ الحافظ؛ والاختبارُ يدخلُ بدورِ العاملِ ويختمُ جلستَه (‏كإقلاعِ الحزام).
-     * @param {Array<'alpha' | 'beta'>} workers @param {number} [lockTimeoutMs] ‏`lock_timeout` لوصلاتِ الجذر
+     * @param {Array<'alpha' | 'beta'>} workers @param {number} [lockTimeoutMs] `lock_timeout` لوصلاتِ الجذر
      */
     const spawnRoot = async (workers, lockTimeoutMs = 400) => {
       const rc = child(['--input-type=module', '-e', ROOT_CHILD], {
