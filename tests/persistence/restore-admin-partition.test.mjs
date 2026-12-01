@@ -18,7 +18,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import pg from 'pg';
 import { createBackup } from '../../scripts/backup.mjs';
 import { resolvePgTool } from '../../scripts/lib/pg-tools.mjs';
@@ -38,6 +38,11 @@ const CLI_DEADLINE_MS = 45_000;
 // ‏`WL-637` B1: حدُّ الخطوةِ وميزانيّةُ الحذفِ متباعدانِ ليُرى الفرقُ فوقَ تذبذبِ الإقلاع (‏إعادةُ المراجعة C، M-1).
 const B1_STEP_MS = 20_000;
 const B1_DROP_MS = 2_000;
+// ‏نقطةُ انقسامِ B1 (‏`WL-643`): سياسةٌ متأخّرةٌ في الخرج، بعدَها ≈ 2.4 KB؛ والسقفُ أدنى بكثيرٍ من سعةِ المخازن.
+const B1_STALL_PATTERN = 'CREATE POLICY xf_read ON state.royal_reports';
+// ‏السقف: سعةُ المخازنِ بينَ pg_restore و psql ≈ 144 KB (‏أنبوبٌ 64 KB + مخزنُ Node 16 KB + أنبوبُ psql 64 KB، تقديرُ مراجعةِ #653)،
+// وقد تعلّقَ الانقسامُ عندَ ≈ 142–148 KB باقيةٍ بنسبة ≈ 1/10؛ 16 KB أدنى بنحوِ تسعةِ أضعاف.
+const B1_MAX_TAIL_BYTES = 16_384;
 const LIMITS_ENV = {
   RESTORE_IDLE_TX_TIMEOUT_MS: '3000',
   RESTORE_COMMIT_ACK_TIMEOUT_MS: '4000',
@@ -74,8 +79,9 @@ for (const [signal, code] of /** @type {const} */ ([
 /**
  * @param {string[]} args
  * @param {Record<string, string>} env
+ * @param {number} [deadlineMs]
  */
-function runCli(args, env) {
+function runCli(args, env, deadlineMs = CLI_DEADLINE_MS) {
   // ‏مجموعةُ عمليّاتٍ مستقلّة (‏مراجعةُ A، F7): عندَ الحدِّ يُقتَلُ psql و`pg_restore` المُغلَّفُ معها، لا الأداةُ وحدَها.
   const child = spawn(process.execPath, [CLI, ...args], {
     env: { ...process.env, ...env },
@@ -107,7 +113,7 @@ function runCli(args, env) {
     const timer = setTimeout(() => {
       hung = true;
       killGroup();
-    }, CLI_DEADLINE_MS);
+    }, deadlineMs);
     timer.unref();
     child.on('error', reject);
     child.on('close', (code) => {
@@ -207,6 +213,39 @@ test(
   },
 );
 
+/**
+ * ‏`WL-643` (‏تشخيصُ B1): نقطةُ الانقسامِ في اختبارِ B1 يجبُ أن يبقى بعدَها من خرجِ `pg_restore` ما **يتّسعُ** في مخازنِ
+ * الأنابيبِ والمقبسِ بين الأداةِ وpsql. وإلّا فخرجُه كلُّه لا يُستهلَكُ، ويبقى الضخُّ في ضغطِ رجوعٍ تُعفيه الحمايةُ
+ * (‏`writableNeedDrain` ⇒ لا حدَّ خمول — الفجوةُ الموثَّقةُ في `docs/decisions/WL-640-restore-pump-unresponsive-server.md`)
+ * فلا يحلُّ حدُّ الخطوةِ ويُعلَّقُ الاختبار؛ وهذا ما حدث في CI (‏تشغيلُ 46379116399) ومحلّياً ≈ 1 من 10–15.
+ * كان الانقسامُ عندَ أوّلِ `COPY ` (‏≈ 142 KB باقية ⇒ حدٌّ ضائعٌ بين نجاحٍ وتعليق). الآنَ عندَ سياسةٍ متأخّرة (‏≈ 2.4 KB).
+ * هذا لا يُخفي الفجوة: هي قرارُ المالكِ، ولا حدَّ مُضافٌ هنا. والشرطُ المسبقُ يفشلُ بصوتٍ عالٍ إن كبُرَ الملحق.
+ * @param {string} dump @param {string} pattern @param {number} maxRemaining
+ */
+function assertStallPointLeavesSmallTail(dump, pattern, maxRemaining) {
+  const r = spawnSync(resolvePgTool('pg_restore'), ['--no-owner', '-f', '-', dump], {
+    maxBuffer: 1 << 28,
+    encoding: 'utf8',
+  });
+  assert.equal(r.status, 0, `تعذّرَ قياسُ خرجِ pg_restore: ${r.stderr}`);
+  const at = r.stdout.indexOf(pattern);
+  assert.equal(
+    r.stdout.indexOf(pattern, at + 1),
+    -1,
+    `الشرطُ المسبق: «${pattern}» يتكرّرُ في الخرج — نقطةُ الانقسامِ غيرُ فريدة`,
+  );
+  assert.ok(
+    at >= 0,
+    `الشرطُ المسبق: «${pattern}» غيرُ موجودٍ في خرجِ pg_restore — حدّثْ نقطةَ الانقسام`,
+  );
+  const remaining = Buffer.byteLength(r.stdout.slice(at));
+  assert.ok(
+    remaining <= maxRemaining,
+    `الشرطُ المسبق: بعدَ نقطةِ الانقسامِ ${remaining} بايتاً من خرجِ pg_restore (‏الحدّ ${maxRemaining}). ` +
+      'أكثرُ من ذلك يُدخِلُ الضخَّ في ضغطِ رجوعٍ معفيٍّ من الحماية (‏WL-640) فيصيرُ الاختبارُ غيرَ حتميّ — انقلْ النقطةَ لما هو أقربُ إلى نهايةِ الخرج.',
+  );
+}
+
 test(
   'WL-637 LIVE-78 (مراجعةُ B، B1): هدفٌ أنشأتْه الاستعادةُ وانقسامٌ صامتٌ أثناءَ الضخّ ⇒ حذفُه بميزانيّتِه لا حدِّ الخطوة، ورسالةٌ صادقةٌ أنّ حذفَه لم يُؤكَّد',
   { skip: skipWithoutDatabase, timeout: 110_000 },
@@ -218,8 +257,9 @@ test(
       port: Number(new URL(l78AdminUrl()).port || 5432),
     });
     try {
+      assertStallPointLeavesSmallTail(dump, B1_STALL_PATTERN, B1_MAX_TAIL_BYTES);
       let fired = false;
-      void proxy.severOn('COPY ', { mode: 'stall', thenStallAll: true }).then(() => {
+      void proxy.severOn(B1_STALL_PATTERN, { mode: 'stall', thenStallAll: true }).then(() => {
         fired = true;
       });
       const url = new URL(proxy.urlFor(l78AdminUrl()));

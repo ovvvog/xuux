@@ -31,6 +31,7 @@ import {
   computeContentDigest,
   contentDigestDifferences,
   snapshotVerifiedArchive,
+  cleanupLiveSnapshots,
 } from './backup.mjs';
 import { assertClientNotOlder, readToolVersion, resolvePgTool } from './lib/pg-tools.mjs';
 import { PsqlSession } from './lib/psql-session.mjs';
@@ -944,6 +945,53 @@ export function psqlSessionUrl(targetUrl) {
   return sessionUrl;
 }
 
+/** @type {Set<import('node:child_process').ChildProcess>} عمليّاتُ psql و`pg_restore` الحيّةُ — لمعالجِ الإشاراتِ في سطرِ الأوامر. */
+const liveChildren = new Set();
+/**
+ * @template {import('node:child_process').ChildProcess} T
+ * @param {T} child
+ * @returns {T}
+ */
+function trackChild(child) {
+  liveChildren.add(child);
+  child.once('close', () => liveChildren.delete(child));
+  return child;
+}
+
+/**
+ * ‏`WL-643`: `SIGINT`/`SIGTERM`/`SIGHUP` لسطرِ الأوامر — يقتلُ psql و`pg_restore` الحيَّين ويمحو النسخةَ الخاصّةَ في
+ * `os.tmpdir()` (‏`finally` لا يجري عندَ الإشارة فكانت النسخةُ — بياناتُ الدولةِ كلُّها — تبقى على القرص) ثمّ يخرجُ 128+n.
+ * ‏`COMMIT` لم يُرسَل ⇒ الخادمُ يُجهِضُ المعاملةَ حينَ يرى الجلسةَ مقتولة؛ وإن كانَ أُرسِلَ فالنتيجةُ تُحسَمُ عندَ الخادم
+ * لا هنا — والرسالةُ تقولُ ذلك. **حدٌّ معلَن:** قاعدةُ هدفٍ أنشأتْها هذه الاستعادةُ لا تُحذَفُ من معالجِ الإشارة (‏غيرُ متزامن).
+ * @returns {void}
+ */
+function installSignalCleanup() {
+  for (const [signal, code] of /** @type {const} */ ([
+    ['SIGINT', 130],
+    ['SIGTERM', 143],
+    ['SIGHUP', 129],
+  ])) {
+    process.once(signal, () => {
+      for (const child of liveChildren) {
+        try {
+          child.kill('SIGKILL');
+        } catch {
+          /* خرجت */
+        }
+      }
+      const leftover = cleanupLiveSnapshots();
+      const wiped =
+        leftover.length === 0
+          ? 'ومُحيَت نسخةُ الأرشيفِ المؤقّتة.'
+          : `⚠ ولم تُمحَ نسخةُ الأرشيفِ المؤقّتة (‏بياناتُ الدولة) — احذفْها يدوياً: ${leftover.join(' ')}.`;
+      console.error(
+        `⛔ [RESTORE_INTERRUPTED] ${signal}: أُوقِفَت الاستعادةُ ${wiped} إن كانَ COMMIT أُرسِلَ قبلَ الإشارةِ فالخادمُ هو من يحسمُ نتيجتَه — افحصِ الهدفَ قبلَ إعادةِ المحاولة.`,
+      );
+      process.exit(code);
+    });
+  }
+}
+
 /**
  * ‏`WL-624` (‏`LIVE-78`): **الاستعادةُ كلُّها معاملةٌ واحدة، و`COMMIT` هو الانتقالُ الوحيد.** الترتيب:
  *   ‏`BEGIN` ← رقمُ المعاملة ← فحصُ السياجِ والنظافة ← حجزُ `fence` ← المحو (‏`--force`) ← خرجُ `pg_restore`
@@ -960,10 +1008,12 @@ export function psqlSessionUrl(targetUrl) {
 async function restoreInOneTransaction(options, targetUrl, verified, tools) {
   const { manifest, archivePath } = verified;
   const sessionUrl = psqlSessionUrl(targetUrl);
-  const child = spawn(
-    tools.psql,
-    ['-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-d', sessionUrl.toString()],
-    { stdio: ['pipe', 'pipe', 'pipe'] },
+  const child = trackChild(
+    spawn(
+      tools.psql,
+      ['-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-d', sessionUrl.toString()],
+      { stdio: ['pipe', 'pipe', 'pipe'] },
+    ),
   );
   const session = new PsqlSession(child);
   /** @type {import('node:child_process').ChildProcess | null} */
@@ -1010,10 +1060,12 @@ async function restoreInOneTransaction(options, targetUrl, verified, tools) {
     if (tools.hasFence) await session.query(`DROP SCHEMA ${quoteIdent(FENCE_SCHEMA)} RESTRICT`);
 
     // خرجُ `pg_restore` النصّيُّ يُضَخُّ في الجلسةِ نفسِها؛ لا يُشغَّلُ على الهدفِ مباشرةً.
-    const restoreProcess = spawn(
-      tools.restoreTool,
-      ['--exit-on-error', '--no-owner', '--no-privileges', '--file', '-', archivePath],
-      { stdio: ['ignore', 'pipe', 'pipe'] },
+    const restoreProcess = trackChild(
+      spawn(
+        tools.restoreTool,
+        ['--exit-on-error', '--no-owner', '--no-privileges', '--file', '-', archivePath],
+        { stdio: ['ignore', 'pipe', 'pipe'] },
+      ),
     );
     dumper = restoreProcess;
     let restoreStderr = '';
@@ -1257,6 +1309,7 @@ export async function main(argv, databaseUrl) {
 
 const invokedPath = process.argv[1];
 if (invokedPath !== undefined && path.resolve(invokedPath) === fileURLToPath(import.meta.url)) {
+  installSignalCleanup();
   main(process.argv.slice(2), process.env.DATABASE_URL ?? '').catch(
     (/** @type {unknown} */ error) => {
       const message = error instanceof Error ? error.message : String(error);

@@ -910,6 +910,132 @@ export async function verifyBackup(dumpPath) {
  * @property {() => void} cleanup يُزيلُ النسخةَ الخاصّةَ ومجلّدَها (‏آمنٌ للتكرار).
  */
 
+/** بادئةُ مجلّداتِ النسخةِ الخاصّةِ المتحقَّقِ منها (‏`snapshotVerifiedArchive`). */
+export const SNAPSHOT_DIR_PREFIX = 'xuux-restore-';
+/** علامةُ مالكِ المجلّد داخلَه: `{ pid, start }`. */
+export const SNAPSHOT_OWNER_FILE = '.xuux-owner.json';
+/** @type {Map<() => void, string>} تنظيفاتُ النسخِ الحيّةِ في هذه العمليّة، لمعالجِ الإشاراتِ. */
+const liveSnapshotCleanups = new Map();
+
+/**
+ * يُنظِّفُ كلَّ نسخةٍ خاصّةٍ حيّةٍ في هذه العمليّةِ — لمعالجِ `SIGINT`/`SIGTERM`/`SIGHUP` (‏`finally` لا يجري عندَ الإشارة).
+ * يعيدُ المجلّداتِ التي **تعذّرَ** محوُها (‏مراجعةُ `#653`، 4): ما بقيَ على القرصِ نسخةٌ كاملةٌ من الدولة، فيجبُ أن يُقالَ للمشغِّلِ لا أن يُدّعى المحو.
+ * @returns {string[]} مجلّداتٌ ما زالت موجودةً بعدَ المحاولة
+ */
+export function cleanupLiveSnapshots() {
+  /** @type {string[]} */
+  const failed = [];
+  for (const [cleanup, dir] of [...liveSnapshotCleanups]) {
+    try {
+      cleanup();
+    } catch {
+      /* تنظيفٌ بأقصى جهد؛ يُتحقَّقُ أدناه من النتيجة */
+    }
+    if (fs.existsSync(dir)) failed.push(dir);
+  }
+  return failed;
+}
+
+/**
+ * هويّةُ المضيفِ/فضاءِ العمليّات: `boot_id` ومعرّفُ فضاءِ pid. عمليّتانِ في فضاءَين مختلفَين (‏حاويتانِ تتشاركانِ `/tmp`)
+ * لا يصحُّ فيهما فحصُ `kill(pid, 0)` — فيُترَكُ المجلّدُ ولا يُكنَس (‏مراجعةُ `#653`، 9). `null` حيثُ لا `/proc`.
+ * @returns {{ boot: string | null, pidns: string | null }}
+ */
+function hostIdentity() {
+  /** @param {() => string} f */
+  const safe = (f) => {
+    try {
+      return f().trim();
+    } catch {
+      return null;
+    }
+  };
+  return {
+    boot: safe(() => fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8')),
+    pidns: safe(() => fs.readlinkSync('/proc/self/ns/pid')),
+  };
+}
+
+/**
+ * وقتُ بدءِ العمليّةِ بنبضاتِ النواةِ (‏`/proc/<pid>/stat` الحقلُ 22) — يُميِّزُ عمليّةً قديمةً من أخرى أعادت استعمالَ الـpid.
+ * `null` حيثُ لا `/proc`.
+ * @param {number} pid
+ * @returns {string | null}
+ */
+function processStartTicks(pid) {
+  try {
+    const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+    const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+    return fields[19] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** @param {number} pid @param {string | null} start */
+function ownerAlive(pid, start) {
+  try {
+    process.kill(pid, 0);
+  } catch (error) {
+    // ‏`EPERM` = حيّةٌ لعمليّةٍ أخرى؛ `ESRCH` = ميتة.
+    return /** @type {NodeJS.ErrnoException} */ (error).code === 'EPERM';
+  }
+  if (start === null) return true;
+  const now = processStartTicks(pid);
+  return now === null || now === start;
+}
+
+/**
+ * يكنسُ مجلّداتِ نسخٍ خاصّةٍ تركَتها عمليّةٌ ميتة. **لا يحذفُ إلّا** مجلّداً: اسمُه `xuux-restore-` + 6 محارفَ، حقيقيٌّ
+ * لا وصلةٌ رمزيّة، مملوكٌ لمستخدمِ هذه العمليّة، بصلاحيّة `0700`، وفيه علامةُ مالكٍ ملفٌّ عاديٌّ مملوكٌ لنا يسمّي
+ * عمليّةً **ميتةً** (‏أو أعادَ نظامُ التشغيلِ استعمالَ رقمِها: وقتُ البدءِ يختلف). ما سوى ذلك — بلا علامةٍ، أو مالكُه
+ * حيّ، أو ليس لنا — يُترَك. لا يرفعُ استثناءً: كنسٌ فاشلٌ لا يُفشِلُ استعادة.
+ * @param {string} [root]
+ * @returns {string[]} المجلّداتُ المحذوفة
+ */
+export function sweepStaleSnapshots(root = os.tmpdir()) {
+  /** @type {string[]} */
+  const removed = [];
+  try {
+    const uid = typeof process.getuid === 'function' ? process.getuid() : null;
+    for (const name of fs.readdirSync(root)) {
+      if (!/^xuux-restore-[A-Za-z0-9]{6}$/u.test(name)) continue;
+      try {
+        const dir = path.join(root, name);
+        const st = fs.lstatSync(dir);
+        if (!st.isDirectory() || st.isSymbolicLink()) continue;
+        if (uid !== null && st.uid !== uid) continue;
+        if ((st.mode & 0o777) !== 0o700) continue;
+        const marker = path.join(dir, SNAPSHOT_OWNER_FILE);
+        const mst = fs.lstatSync(marker);
+        if (!mst.isFile() || (uid !== null && mst.uid !== uid)) continue;
+        const owner =
+          /** @type {{ pid?: unknown, start?: unknown, boot?: unknown, pidns?: unknown }} */ (
+            JSON.parse(fs.readFileSync(marker, 'utf8'))
+          );
+        if (typeof owner.pid !== 'number' || !Number.isInteger(owner.pid) || owner.pid <= 0)
+          continue;
+        if (owner.pid === process.pid) continue;
+        // ‏مالكٌ في مضيفٍ أو فضاءِ عمليّاتٍ آخر: لا نحكمُ بموتِه من هنا.
+        const here = hostIdentity();
+        if (typeof owner.boot === 'string' && here.boot !== null && owner.boot !== here.boot)
+          continue;
+        if (typeof owner.pidns === 'string' && here.pidns !== null && owner.pidns !== here.pidns)
+          continue;
+        const start = typeof owner.start === 'string' ? owner.start : null;
+        if (ownerAlive(owner.pid, start)) continue;
+        fs.rmSync(dir, { recursive: true, force: true });
+        removed.push(name);
+      } catch {
+        /* هذا المجلّدُ يُترَك */
+      }
+    }
+  } catch {
+    /* المسارُ نفسُه غيرُ مقروء */
+  }
+  return removed;
+}
+
 /**
  * ‏`WL-614` (‏`LIVE-78/ARCHIVE-TOCTOU`): يأخذُ نسخةً خاصّةً من الأرشيفِ ويحسبُ sha256 **على البايتاتِ
  * المنسوخةِ نفسِها** في تمريرةٍ واحدة، ثمّ يقارنُها بالبيانِ ويفحصُها بـ`pg_restore --list`.
@@ -933,10 +1059,26 @@ export async function snapshotVerifiedArchive(dumpPath) {
     throw new BackupError(BACKUP_ERRORS.FILE_MISSING, `ملف النسخة غير موجود: ${dumpPath}`);
   }
   const manifest = readManifest(dumpPath);
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xuux-restore-'));
+  // ‏`WL-643`: ما خلّفَته عمليّةٌ ماتت بلا تنظيف (‏`SIGKILL` لا يُلتقَط) يُكنَسُ هنا — بشروطٍ صارمةٍ تحميهِ من غيرِه.
+  sweepStaleSnapshots();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), SNAPSHOT_DIR_PREFIX));
   fs.chmodSync(dir, 0o700);
-  const cleanup = () => fs.rmSync(dir, { recursive: true, force: true });
+  const cleanup = () => {
+    fs.rmSync(dir, { recursive: true, force: true });
+    liveSnapshotCleanups.delete(cleanup); // ‏بعدَ نجاحِ المحو فقط: الفاشلُ يبقى للمحاولةِ التالية
+  };
+  liveSnapshotCleanups.set(cleanup, dir);
   try {
+    // ‏علامةُ المالك: تُمكِّنُ كنسَ المجلّدِ لاحقاً إن ماتت العمليّةُ المالكةُ بلا تنظيف، ولا يُكنَسُ بدونِها شيء.
+    fs.writeFileSync(
+      path.join(dir, SNAPSHOT_OWNER_FILE),
+      JSON.stringify({
+        pid: process.pid,
+        start: processStartTicks(process.pid),
+        ...hostIdentity(),
+      }),
+      { flag: 'wx', mode: 0o600 },
+    );
     const archivePath = path.join(dir, 'archive.dump');
     const hash = crypto.createHash('sha256');
     const source = fs.openSync(dumpPath, 'r');
