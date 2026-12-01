@@ -1,0 +1,1181 @@
+{
+  "args": {
+    "rows": 300000,
+    "scenarios": ["stop-pump"],
+    "env": {
+      "RESTORE_STEP_TIMEOUT_MS": "20000",
+      "RESTORE_PUMP_STALL_TIMEOUT_MS": "5000",
+      "RESTORE_TCP_USER_TIMEOUT_MS": "10000"
+    },
+    "deadline": 90,
+    "out": "/tmp/l78p/after/stop-pump-300000",
+    "repeats": 5,
+    "diag": true,
+    "proxyPattern": "COPY "
+  },
+  "env": {
+    "node": "v20.20.2",
+    "kernel": "6.1.155",
+    "cpus": 2,
+    "memGB": 8,
+    "loadavg": [0.37, 0.35, 0.49],
+    "sysctl": {
+      "tcp_keepalive_time": "7200",
+      "tcp_keepalive_intvl": "75",
+      "tcp_keepalive_probes": "9",
+      "tcp_retries2": "15",
+      "tcp_syn_retries": "6"
+    },
+    "psql": "psql (PostgreSQL) 18.7 (Ubuntu 18.7-1.pgdg26.04+5)",
+    "server": {
+      "v": "PostgreSQL 18.7 (Ubuntu 18.7-1.pgdg26.04+5) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0, 64-bit",
+      "ki": "7200",
+      "ut": "0"
+    }
+  },
+  "results": [
+    {
+      "scenario": "stop-pump",
+      "rep": 1,
+      "env": {
+        "RESTORE_STEP_TIMEOUT_MS": "20000",
+        "RESTORE_PUMP_STALL_TIMEOUT_MS": "5000",
+        "RESTORE_TCP_USER_TIMEOUT_MS": "10000"
+      },
+      "hung": false,
+      "toolExitCode": 1,
+      "toolExitSignal": null,
+      "toolMsFromFault": 20501,
+      "serverRestoreBackendGoneMsFromFault": null,
+      "serverAdvisoryLockReleasedMsFromFault": 20737,
+      "stderrTail": "⛔ [RESTORE_COMMAND_FAILED] فشلت استعادةُ pg_restore داخلَ المعاملة (SSL error: unexpected eof while reading\ninvalid socket\nconnection to server was lost) — لا COMMIT: الهدفُ كما كان.",
+      "stdoutHasOk": false,
+      "targetUnchanged": true,
+      "before": "1500:5e930430e014f810d30f25ca7a2a4548",
+      "after": "1500:5e930430e014f810d30f25ca7a2a4548",
+      "afterBlackholeOffView": {
+        "restore": [
+          {
+            "pid": 32383,
+            "state": "active",
+            "q": "COPY state.laws (id, title, body, status, version, enacted_b",
+            "ca": "127.0.0.1/32"
+          }
+        ],
+        "lock": []
+      },
+      "diag": {
+        "file": "diag-stop-pump-1-1796128994021.jsonl",
+        "headline": {
+          "pgRestoreExit": 70,
+          "pgRestoreClose": 70,
+          "psqlExit": 80,
+          "needDrainLongestMs": 10411,
+          "psqlStdinMaxBytes": 65536,
+          "lastNeedDrain": false,
+          "lastStdinBytes": 0,
+          "lastRestoreStdoutBytes": 0,
+          "lastPsqlState": "gone",
+          "lastPsqlWchan": null,
+          "lastPsqlTxQueue": null
+        },
+        "events": [
+          {
+            "t": 64,
+            "ev": "spawn",
+            "name": "pg_restore",
+            "pid": 32377
+          },
+          {
+            "t": 70,
+            "ev": "exit",
+            "name": "pg_restore",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 70,
+            "ev": "close",
+            "name": "pg_restore",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 72,
+            "ev": "spawn",
+            "name": "pg_restore",
+            "pid": 32378
+          },
+          {
+            "t": 76,
+            "ev": "exit",
+            "name": "pg_restore",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 76,
+            "ev": "close",
+            "name": "pg_restore",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 78,
+            "ev": "spawn",
+            "name": "psql",
+            "pid": 32379
+          },
+          {
+            "t": 80,
+            "ev": "exit",
+            "name": "psql",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 80,
+            "ev": "close",
+            "name": "psql",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 82,
+            "ev": "spawn",
+            "name": "pg_restore",
+            "pid": 32380
+          },
+          {
+            "t": 87,
+            "ev": "exit",
+            "name": "pg_restore",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 87,
+            "ev": "close",
+            "name": "pg_restore",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 107,
+            "ev": "spawn",
+            "name": "psql",
+            "pid": 32382
+          },
+          {
+            "t": 175,
+            "ev": "spawn",
+            "name": "pg_restore",
+            "pid": 32384
+          },
+          {
+            "t": 10738,
+            "ev": "exit",
+            "name": "psql",
+            "code": 2,
+            "signal": null
+          },
+          {
+            "t": 10739,
+            "ev": "close",
+            "name": "psql",
+            "code": 2,
+            "signal": null
+          },
+          {
+            "t": 10739,
+            "ev": "exit",
+            "name": "pg_restore",
+            "code": null,
+            "signal": "SIGKILL"
+          },
+          {
+            "t": 10740,
+            "ev": "close",
+            "name": "pg_restore",
+            "code": null,
+            "signal": "SIGKILL"
+          },
+          {
+            "t": 20768,
+            "ev": "tool-exit",
+            "code": 1
+          }
+        ],
+        "lastSample": {
+          "t": 20628,
+          "ev": "sample",
+          "psqlStdin": {
+            "needDrain": false,
+            "length": 0
+          },
+          "restoreStdout": {
+            "flowing": true,
+            "length": 0
+          },
+          "psql": {
+            "state": "gone",
+            "exited": true,
+            "sockets": null
+          },
+          "pgRestore": {
+            "state": "gone",
+            "exited": true,
+            "closed": true
+          }
+        },
+        "samples": 103
+      },
+      "timeline": [
+        {
+          "t": 0,
+          "ev": "tool-start"
+        },
+        {
+          "t": 341,
+          "ev": "copy-seen",
+          "pid": 32383,
+          "q": "COPY state.laws (id, title, body, status, version, enacted_b"
+        },
+        {
+          "t": 352,
+          "ev": "fault",
+          "kind": "SIGSTOP backend",
+          "pid": 32383
+        },
+        {
+          "t": 20854,
+          "ev": "tool-exit",
+          "code": 1,
+          "signal": null
+        },
+        {
+          "t": 21089,
+          "ev": "server-advisory-lock-released"
+        },
+        {
+          "t": 90243,
+          "ev": "sigcont",
+          "pid": 32383
+        }
+      ]
+    },
+    {
+      "scenario": "stop-pump",
+      "rep": 2,
+      "env": {
+        "RESTORE_STEP_TIMEOUT_MS": "20000",
+        "RESTORE_PUMP_STALL_TIMEOUT_MS": "5000",
+        "RESTORE_TCP_USER_TIMEOUT_MS": "10000"
+      },
+      "hung": false,
+      "toolExitCode": 1,
+      "toolExitSignal": null,
+      "toolMsFromFault": 20599,
+      "serverRestoreBackendGoneMsFromFault": null,
+      "serverAdvisoryLockReleasedMsFromFault": 20738,
+      "stderrTail": "⛔ [RESTORE_COMMAND_FAILED] فشلت استعادةُ pg_restore داخلَ المعاملة (SSL error: unexpected eof while reading\ninvalid socket\nconnection to server was lost) — لا COMMIT: الهدفُ كما كان.",
+      "stdoutHasOk": false,
+      "targetUnchanged": true,
+      "before": "1500:5e930430e014f810d30f25ca7a2a4548",
+      "after": "1500:5e930430e014f810d30f25ca7a2a4548",
+      "afterBlackholeOffView": {
+        "restore": [
+          {
+            "pid": 346,
+            "state": "active",
+            "q": "COPY state.laws (id, title, body, status, version, enacted_b",
+            "ca": "127.0.0.1/32"
+          }
+        ],
+        "lock": []
+      },
+      "diag": {
+        "file": "diag-stop-pump-2-1796129085597.jsonl",
+        "headline": {
+          "pgRestoreExit": 85,
+          "pgRestoreClose": 85,
+          "psqlExit": 96,
+          "needDrainLongestMs": 10610,
+          "psqlStdinMaxBytes": 65536,
+          "lastNeedDrain": false,
+          "lastStdinBytes": 0,
+          "lastRestoreStdoutBytes": 0,
+          "lastPsqlState": "gone",
+          "lastPsqlWchan": null,
+          "lastPsqlTxQueue": null
+        },
+        "events": [
+          {
+            "t": 75,
+            "ev": "spawn",
+            "name": "pg_restore",
+            "pid": 340
+          },
+          {
+            "t": 85,
+            "ev": "exit",
+            "name": "pg_restore",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 85,
+            "ev": "close",
+            "name": "pg_restore",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 87,
+            "ev": "spawn",
+            "name": "pg_restore",
+            "pid": 341
+          },
+          {
+            "t": 90,
+            "ev": "exit",
+            "name": "pg_restore",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 90,
+            "ev": "close",
+            "name": "pg_restore",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 91,
+            "ev": "spawn",
+            "name": "psql",
+            "pid": 342
+          },
+          {
+            "t": 96,
+            "ev": "exit",
+            "name": "psql",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 96,
+            "ev": "close",
+            "name": "psql",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 97,
+            "ev": "spawn",
+            "name": "pg_restore",
+            "pid": 343
+          },
+          {
+            "t": 104,
+            "ev": "exit",
+            "name": "pg_restore",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 104,
+            "ev": "close",
+            "name": "pg_restore",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 131,
+            "ev": "spawn",
+            "name": "psql",
+            "pid": 345
+          },
+          {
+            "t": 201,
+            "ev": "spawn",
+            "name": "pg_restore",
+            "pid": 347
+          },
+          {
+            "t": 11059,
+            "ev": "exit",
+            "name": "psql",
+            "code": 2,
+            "signal": null
+          },
+          {
+            "t": 11059,
+            "ev": "close",
+            "name": "psql",
+            "code": 2,
+            "signal": null
+          },
+          {
+            "t": 11060,
+            "ev": "exit",
+            "name": "pg_restore",
+            "code": null,
+            "signal": "SIGKILL"
+          },
+          {
+            "t": 11060,
+            "ev": "close",
+            "name": "pg_restore",
+            "code": null,
+            "signal": "SIGKILL"
+          },
+          {
+            "t": 21118,
+            "ev": "tool-exit",
+            "code": 1
+          }
+        ],
+        "lastSample": {
+          "t": 21020,
+          "ev": "sample",
+          "psqlStdin": {
+            "needDrain": false,
+            "length": 0
+          },
+          "restoreStdout": {
+            "flowing": true,
+            "length": 0
+          },
+          "psql": {
+            "state": "gone",
+            "exited": true,
+            "sockets": null
+          },
+          "pgRestore": {
+            "state": "gone",
+            "exited": true,
+            "closed": true
+          }
+        },
+        "samples": 105
+      },
+      "timeline": [
+        {
+          "t": 0,
+          "ev": "tool-start"
+        },
+        {
+          "t": 575,
+          "ev": "copy-seen",
+          "pid": 346,
+          "q": "COPY state.laws (id, title, body, status, version, enacted_b"
+        },
+        {
+          "t": 607,
+          "ev": "fault",
+          "kind": "SIGSTOP backend",
+          "pid": 346
+        },
+        {
+          "t": 21206,
+          "ev": "tool-exit",
+          "code": 1,
+          "signal": null
+        },
+        {
+          "t": 21345,
+          "ev": "server-advisory-lock-released"
+        },
+        {
+          "t": 90226,
+          "ev": "sigcont",
+          "pid": 346
+        }
+      ]
+    },
+    {
+      "scenario": "stop-pump",
+      "rep": 3,
+      "env": {
+        "RESTORE_STEP_TIMEOUT_MS": "20000",
+        "RESTORE_PUMP_STALL_TIMEOUT_MS": "5000",
+        "RESTORE_TCP_USER_TIMEOUT_MS": "10000"
+      },
+      "hung": false,
+      "toolExitCode": 1,
+      "toolExitSignal": null,
+      "toolMsFromFault": 20716,
+      "serverRestoreBackendGoneMsFromFault": null,
+      "serverAdvisoryLockReleasedMsFromFault": 20759,
+      "stderrTail": "⛔ [RESTORE_COMMAND_FAILED] فشلت استعادةُ pg_restore داخلَ المعاملة (SSL error: unexpected eof while reading\ninvalid socket\nconnection to server was lost) — لا COMMIT: الهدفُ كما كان.",
+      "stdoutHasOk": false,
+      "targetUnchanged": true,
+      "before": "1500:5e930430e014f810d30f25ca7a2a4548",
+      "after": "1500:5e930430e014f810d30f25ca7a2a4548",
+      "afterBlackholeOffView": {
+        "restore": [
+          {
+            "pid": 795,
+            "state": "active",
+            "q": "COPY state.laws (id, title, body, status, version, enacted_b",
+            "ca": "127.0.0.1/32"
+          }
+        ],
+        "lock": []
+      },
+      "diag": {
+        "file": "diag-stop-pump-3-1796129177117.jsonl",
+        "headline": {
+          "pgRestoreExit": 68,
+          "pgRestoreClose": 68,
+          "psqlExit": 76,
+          "needDrainLongestMs": 10614,
+          "psqlStdinMaxBytes": 65536,
+          "lastNeedDrain": false,
+          "lastStdinBytes": 0,
+          "lastRestoreStdoutBytes": 0,
+          "lastPsqlState": "gone",
+          "lastPsqlWchan": null,
+          "lastPsqlTxQueue": null
+        },
+        "events": [
+          {
+            "t": 61,
+            "ev": "spawn",
+            "name": "pg_restore",
+            "pid": 789
+          },
+          {
+            "t": 68,
+            "ev": "exit",
+            "name": "pg_restore",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 68,
+            "ev": "close",
+            "name": "pg_restore",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 70,
+            "ev": "spawn",
+            "name": "pg_restore",
+            "pid": 790
+          },
+          {
+            "t": 72,
+            "ev": "exit",
+            "name": "pg_restore",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 73,
+            "ev": "close",
+            "name": "pg_restore",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 74,
+            "ev": "spawn",
+            "name": "psql",
+            "pid": 791
+          },
+          {
+            "t": 76,
+            "ev": "exit",
+            "name": "psql",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 76,
+            "ev": "close",
+            "name": "psql",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 78,
+            "ev": "spawn",
+            "name": "pg_restore",
+            "pid": 792
+          },
+          {
+            "t": 83,
+            "ev": "exit",
+            "name": "pg_restore",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 83,
+            "ev": "close",
+            "name": "pg_restore",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 105,
+            "ev": "spawn",
+            "name": "psql",
+            "pid": 794
+          },
+          {
+            "t": 181,
+            "ev": "spawn",
+            "name": "pg_restore",
+            "pid": 796
+          },
+          {
+            "t": 10945,
+            "ev": "exit",
+            "name": "psql",
+            "code": 2,
+            "signal": null
+          },
+          {
+            "t": 10945,
+            "ev": "close",
+            "name": "psql",
+            "code": 2,
+            "signal": null
+          },
+          {
+            "t": 10946,
+            "ev": "exit",
+            "name": "pg_restore",
+            "code": null,
+            "signal": "SIGKILL"
+          },
+          {
+            "t": 10946,
+            "ev": "close",
+            "name": "pg_restore",
+            "code": null,
+            "signal": "SIGKILL"
+          },
+          {
+            "t": 20987,
+            "ev": "tool-exit",
+            "code": 1
+          }
+        ],
+        "lastSample": {
+          "t": 20826,
+          "ev": "sample",
+          "psqlStdin": {
+            "needDrain": false,
+            "length": 0
+          },
+          "restoreStdout": {
+            "flowing": true,
+            "length": 0
+          },
+          "psql": {
+            "state": "gone",
+            "exited": true,
+            "sockets": null
+          },
+          "pgRestore": {
+            "state": "gone",
+            "exited": true,
+            "closed": true
+          }
+        },
+        "samples": 104
+      },
+      "timeline": [
+        {
+          "t": 0,
+          "ev": "tool-start"
+        },
+        {
+          "t": 336,
+          "ev": "copy-seen",
+          "pid": 795,
+          "q": "COPY state.laws (id, title, body, status, version, enacted_b"
+        },
+        {
+          "t": 353,
+          "ev": "fault",
+          "kind": "SIGSTOP backend",
+          "pid": 795
+        },
+        {
+          "t": 21069,
+          "ev": "tool-exit",
+          "code": 1,
+          "signal": null
+        },
+        {
+          "t": 21112,
+          "ev": "server-advisory-lock-released"
+        },
+        {
+          "t": 90195,
+          "ev": "sigcont",
+          "pid": 795
+        }
+      ]
+    },
+    {
+      "scenario": "stop-pump",
+      "rep": 4,
+      "env": {
+        "RESTORE_STEP_TIMEOUT_MS": "20000",
+        "RESTORE_PUMP_STALL_TIMEOUT_MS": "5000",
+        "RESTORE_TCP_USER_TIMEOUT_MS": "10000"
+      },
+      "hung": false,
+      "toolExitCode": 1,
+      "toolExitSignal": null,
+      "toolMsFromFault": 20465,
+      "serverRestoreBackendGoneMsFromFault": null,
+      "serverAdvisoryLockReleasedMsFromFault": 20524,
+      "stderrTail": "⛔ [RESTORE_COMMAND_FAILED] فشلت استعادةُ pg_restore داخلَ المعاملة (SSL error: unexpected eof while reading\ninvalid socket\nconnection to server was lost) — لا COMMIT: الهدفُ كما كان.",
+      "stdoutHasOk": false,
+      "targetUnchanged": true,
+      "before": "1500:5e930430e014f810d30f25ca7a2a4548",
+      "after": "1500:5e930430e014f810d30f25ca7a2a4548",
+      "afterBlackholeOffView": {
+        "restore": [],
+        "lock": []
+      },
+      "diag": {
+        "file": "diag-stop-pump-4-1796129268653.jsonl",
+        "headline": {
+          "pgRestoreExit": 76,
+          "pgRestoreClose": 76,
+          "psqlExit": 86,
+          "needDrainLongestMs": 10216,
+          "psqlStdinMaxBytes": 49152,
+          "lastNeedDrain": false,
+          "lastStdinBytes": 0,
+          "lastRestoreStdoutBytes": 0,
+          "lastPsqlState": "gone",
+          "lastPsqlWchan": null,
+          "lastPsqlTxQueue": null
+        },
+        "events": [
+          {
+            "t": 67,
+            "ev": "spawn",
+            "name": "pg_restore",
+            "pid": 1145
+          },
+          {
+            "t": 76,
+            "ev": "exit",
+            "name": "pg_restore",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 76,
+            "ev": "close",
+            "name": "pg_restore",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 77,
+            "ev": "spawn",
+            "name": "pg_restore",
+            "pid": 1146
+          },
+          {
+            "t": 82,
+            "ev": "exit",
+            "name": "pg_restore",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 82,
+            "ev": "close",
+            "name": "pg_restore",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 83,
+            "ev": "spawn",
+            "name": "psql",
+            "pid": 1147
+          },
+          {
+            "t": 86,
+            "ev": "exit",
+            "name": "psql",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 86,
+            "ev": "close",
+            "name": "psql",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 88,
+            "ev": "spawn",
+            "name": "pg_restore",
+            "pid": 1148
+          },
+          {
+            "t": 94,
+            "ev": "exit",
+            "name": "pg_restore",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 94,
+            "ev": "close",
+            "name": "pg_restore",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 116,
+            "ev": "spawn",
+            "name": "psql",
+            "pid": 1150
+          },
+          {
+            "t": 185,
+            "ev": "spawn",
+            "name": "pg_restore",
+            "pid": 1152
+          },
+          {
+            "t": 10798,
+            "ev": "exit",
+            "name": "psql",
+            "code": 2,
+            "signal": null
+          },
+          {
+            "t": 10798,
+            "ev": "close",
+            "name": "psql",
+            "code": 2,
+            "signal": null
+          },
+          {
+            "t": 10799,
+            "ev": "exit",
+            "name": "pg_restore",
+            "code": null,
+            "signal": "SIGKILL"
+          },
+          {
+            "t": 10799,
+            "ev": "close",
+            "name": "pg_restore",
+            "code": null,
+            "signal": "SIGKILL"
+          },
+          {
+            "t": 20851,
+            "ev": "tool-exit",
+            "code": 1
+          }
+        ],
+        "lastSample": {
+          "t": 20821,
+          "ev": "sample",
+          "psqlStdin": {
+            "needDrain": false,
+            "length": 0
+          },
+          "restoreStdout": {
+            "flowing": true,
+            "length": 0
+          },
+          "psql": {
+            "state": "gone",
+            "exited": true,
+            "sockets": null
+          },
+          "pgRestore": {
+            "state": "gone",
+            "exited": true,
+            "closed": true
+          }
+        },
+        "samples": 104
+      },
+      "timeline": [
+        {
+          "t": 0,
+          "ev": "tool-start"
+        },
+        {
+          "t": 408,
+          "ev": "copy-seen",
+          "pid": 1151,
+          "q": "COPY state.laws (id, title, body, status, version, enacted_b"
+        },
+        {
+          "t": 466,
+          "ev": "fault",
+          "kind": "SIGSTOP backend",
+          "pid": 1151
+        },
+        {
+          "t": 20931,
+          "ev": "tool-exit",
+          "code": 1,
+          "signal": null
+        },
+        {
+          "t": 20990,
+          "ev": "server-advisory-lock-released"
+        },
+        {
+          "t": 90044,
+          "ev": "sigcont",
+          "pid": 1151
+        }
+      ]
+    },
+    {
+      "scenario": "stop-pump",
+      "rep": 5,
+      "env": {
+        "RESTORE_STEP_TIMEOUT_MS": "20000",
+        "RESTORE_PUMP_STALL_TIMEOUT_MS": "5000",
+        "RESTORE_TCP_USER_TIMEOUT_MS": "10000"
+      },
+      "hung": false,
+      "toolExitCode": 1,
+      "toolExitSignal": null,
+      "toolMsFromFault": 20748,
+      "serverRestoreBackendGoneMsFromFault": null,
+      "serverAdvisoryLockReleasedMsFromFault": 20984,
+      "stderrTail": "⛔ [RESTORE_COMMAND_FAILED] فشلت استعادةُ pg_restore داخلَ المعاملة (SSL error: unexpected eof while reading\ninvalid socket\nconnection to server was lost) — لا COMMIT: الهدفُ كما كان.",
+      "stdoutHasOk": false,
+      "targetUnchanged": true,
+      "before": "1500:5e930430e014f810d30f25ca7a2a4548",
+      "after": "1500:5e930430e014f810d30f25ca7a2a4548",
+      "afterBlackholeOffView": {
+        "restore": [
+          {
+            "pid": 1516,
+            "state": "active",
+            "q": "COPY state.laws (id, title, body, status, version, enacted_b",
+            "ca": "127.0.0.1/32"
+          }
+        ],
+        "lock": []
+      },
+      "diag": {
+        "file": "diag-stop-pump-5-1796129360024.jsonl",
+        "headline": {
+          "pgRestoreExit": 86,
+          "pgRestoreClose": 86,
+          "psqlExit": 96,
+          "needDrainLongestMs": 10413,
+          "psqlStdinMaxBytes": 65536,
+          "lastNeedDrain": false,
+          "lastStdinBytes": 0,
+          "lastRestoreStdoutBytes": 0,
+          "lastPsqlState": "gone",
+          "lastPsqlWchan": null,
+          "lastPsqlTxQueue": null
+        },
+        "events": [
+          {
+            "t": 77,
+            "ev": "spawn",
+            "name": "pg_restore",
+            "pid": 1510
+          },
+          {
+            "t": 86,
+            "ev": "exit",
+            "name": "pg_restore",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 86,
+            "ev": "close",
+            "name": "pg_restore",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 88,
+            "ev": "spawn",
+            "name": "pg_restore",
+            "pid": 1511
+          },
+          {
+            "t": 91,
+            "ev": "exit",
+            "name": "pg_restore",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 91,
+            "ev": "close",
+            "name": "pg_restore",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 92,
+            "ev": "spawn",
+            "name": "psql",
+            "pid": 1512
+          },
+          {
+            "t": 96,
+            "ev": "exit",
+            "name": "psql",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 96,
+            "ev": "close",
+            "name": "psql",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 98,
+            "ev": "spawn",
+            "name": "pg_restore",
+            "pid": 1513
+          },
+          {
+            "t": 104,
+            "ev": "exit",
+            "name": "pg_restore",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 105,
+            "ev": "close",
+            "name": "pg_restore",
+            "code": 0,
+            "signal": null
+          },
+          {
+            "t": 127,
+            "ev": "spawn",
+            "name": "psql",
+            "pid": 1515
+          },
+          {
+            "t": 198,
+            "ev": "spawn",
+            "name": "pg_restore",
+            "pid": 1517
+          },
+          {
+            "t": 11323,
+            "ev": "exit",
+            "name": "psql",
+            "code": 2,
+            "signal": null
+          },
+          {
+            "t": 11323,
+            "ev": "close",
+            "name": "psql",
+            "code": 2,
+            "signal": null
+          },
+          {
+            "t": 11324,
+            "ev": "exit",
+            "name": "pg_restore",
+            "code": null,
+            "signal": "SIGKILL"
+          },
+          {
+            "t": 11324,
+            "ev": "close",
+            "name": "pg_restore",
+            "code": null,
+            "signal": "SIGKILL"
+          },
+          {
+            "t": 21345,
+            "ev": "tool-exit",
+            "code": 1
+          }
+        ],
+        "lastSample": {
+          "t": 21224,
+          "ev": "sample",
+          "psqlStdin": {
+            "needDrain": false,
+            "length": 0
+          },
+          "restoreStdout": {
+            "flowing": true,
+            "length": 0
+          },
+          "psql": {
+            "state": "gone",
+            "exited": true,
+            "sockets": null
+          },
+          "pgRestore": {
+            "state": "gone",
+            "exited": true,
+            "closed": true
+          }
+        },
+        "samples": 106
+      },
+      "timeline": [
+        {
+          "t": 0,
+          "ev": "tool-start"
+        },
+        {
+          "t": 378,
+          "ev": "copy-seen",
+          "pid": 1516,
+          "q": "COPY state.laws (id, title, body, status, version, enacted_b"
+        },
+        {
+          "t": 683,
+          "ev": "fault",
+          "kind": "SIGSTOP backend",
+          "pid": 1516
+        },
+        {
+          "t": 21431,
+          "ev": "tool-exit",
+          "code": 1,
+          "signal": null
+        },
+        {
+          "t": 21667,
+          "ev": "server-advisory-lock-released"
+        },
+        {
+          "t": 90203,
+          "ev": "sigcont",
+          "pid": 1516
+        }
+      ]
+    }
+  ]
+}
