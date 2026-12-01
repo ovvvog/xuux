@@ -1,0 +1,12 @@
+# المصدر: /tmp/r558f/root2-4.log (‏تشغيلُ root، cluster_name='' على 5432، أثناءَ مِسبارِ WL-651 على 5433)
+    not ok 2 - موتُ الجذر والحاصدُ بوصلةِ السياديّ يعملُ: يُنهي الجلسةَ عندَ الموعد (‏السقفُ 60 ث فالموعدُ وحدَه يفسّرُ القرب) — النافذةُ مقيسةٌ بساعةِ القاعدة
+      ---
+      duration_ms: 6925.024817
+      location: '/home/user/workspace/xuux/tests/fence/lease-reap-window.test.mjs:237:5'
+      failureType: 'testCodeFailure'
+      error: 'النافذة 1798 ms (‏≥0: لا حصادَ قبلَ الانقضاء)'
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: true
+      actual: false
+      operator: '=='

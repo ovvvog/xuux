@@ -84,6 +84,31 @@ describe('WL-545: startLapseReaper (‏بلا قاعدة — حاصدٌ مزيّ
     );
   });
 
+  // WL-652: الموعدُ يُحسَبُ قبلَ الردّ (‏COMMIT، الشبكة)؛ نداءٌ بطيءٌ كانَ يُضافُ زمنُه إلى النوم فيتأخّرُ الحصادُ بقدرِه.
+  test('نداءٌ بطيء: الموعدُ يُعَدُّ من بدءِ النداء لا من ردِّه (‏لا يُضافُ زمنُ النداءِ إلى النوم)', async () => {
+    const t0 = Date.now();
+    /** @type {number[]} */
+    const calls = [];
+    let n = 0;
+    const slow = {
+      reapLapsed: async () => {
+        calls.push(Date.now() - t0);
+        n += 1;
+        await wait(n === 1 ? 150 : 0);
+        return ok(n === 1 ? 200 : null);
+      },
+    };
+    const k = startLapseReaper(slow, { ceilingMs: 60_000 });
+    await wait(500);
+    await k.stop();
+    assert.equal(calls.length, 2, JSON.stringify(calls));
+    const [first, second] = /** @type {[number, number]} */ (calls);
+    assert.ok(
+      second - first >= 195 && second - first < 330,
+      `الثاني عندَ الموعدِ من بدءِ الأوّل (‏200 لا 350): ${second - first}`,
+    );
+  });
+
   test('السقف: موعدٌ أبعدُ من ceilingMs، أو null، أو غائب (‏قاعدةٌ قبلَ 0027) ⇒ النداءُ التالي عندَ السقف', async () => {
     for (const due of [10_000_000, null, undefined]) {
       const r = fake([ok(due)]);
@@ -432,6 +457,12 @@ describe('WL-552: جلسةُ الاعتمادِ الملغى الحيّة (‏00
   const stopped = new Set();
   /** @type {string | false} */
   let freezeSkip = false;
+  /**
+   * ‏`WL-652`: بادئةُ `cluster_name` في عنوانِ العمليّة (‏PostgreSQL يكتبُ `postgres: <cluster_name>: <الدور> …` متى ضُبِط،
+   * وDebian يضبطُه `<النسخة>/<العنقود>` افتراضيّاً) — كانت تُسقِطُ المطابقةَ فيُتخطّى المحورُ بصمتٍ ولو كانت الخلفيّةُ في
+   * المتناول. تُقرأُ من الخادمِ نفسِه، فالمطابقةُ تبقى تامّةً لا مُرخاة.
+   */
+  let titlePrefix = 'postgres: ';
   const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
   /** @param {number} pid */
   const thaw = (pid) => {
@@ -452,14 +483,15 @@ describe('WL-552: جلسةُ الاعتمادِ الملغى الحيّة (‏00
     return { pid: Number(r.pid), start: String(r.start) };
   };
   /**
-   * عمليّةُ خلفيّةٍ لهذا الخادمِ بعينِه في متناولِ الاختبار: الإشارةُ 0 تنجح، وسطرُ أوامرِها `postgres: <الدور> <القاعدة> `.
+   * عمليّةُ خلفيّةٍ لهذا الخادمِ بعينِه في متناولِ الاختبار: الإشارةُ 0 تنجح، وسطرُ أوامرِها
+   * `postgres: [<cluster_name>: ]<الدور> <القاعدة> `.
    * @param {number} pid @param {string} role
    */
   const serverProcess = (pid, role) => {
     try {
       process.kill(pid, 0);
       return readFileSync(`/proc/${pid}/cmdline`, 'utf8').startsWith(
-        `postgres: ${role} ${h.db.name} `,
+        `${titlePrefix}${role} ${h.db.name} `,
       );
     } catch {
       return false;
@@ -520,6 +552,8 @@ describe('WL-552: جلسةُ الاعتمادِ الملغى الحيّة (‏00
     await h.resume();
     const c = await h.db.pool.connect();
     try {
+      const cluster = String((await c.query('SHOW cluster_name')).rows[0].cluster_name ?? '');
+      if (cluster !== '') titlePrefix = `postgres: ${cluster}: `;
       const pid = Number((await c.query('SELECT pg_backend_pid() AS p')).rows[0].p);
       if (!serverProcess(pid, h.superuser))
         freezeSkip =
