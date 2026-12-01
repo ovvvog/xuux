@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import net from 'node:net';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { after, before, describe, test } from 'node:test';
+import { after, afterEach, before, describe, test } from 'node:test';
 
 import {
   FENCE_ERRORS,
@@ -920,6 +920,16 @@ describe(
       await h.resume();
       rootUrl = await roleUrl('xf_root');
       sovUrl = await roleUrl('xf_sovereign');
+    });
+    // ‏WL-558: عزلُ الاختبارات. اختبارٌ يفشلُ بتوكيدٍ قبلَ `stopReaper` كان يتركُ حاصدَه (‏وجذرَه) حيّاً على القاعدةِ نفسِها
+    // ‏إلى `after` فتفشلُ الاختباراتُ التاليةُ بسببٍ لا صلةَ له بها («بلا حاصدٍ يبقى ACTIVE» ⇒ REVOKED).
+    // ‏لا يُغيِّرُ أيَّ توكيد؛ يقتلُ ما بقيَ ويُنتظَرُ خروجُه قبلَ الاختبارِ التالي.
+    afterEach(async () => {
+      const left = children
+        .splice(0)
+        .filter((c) => c.p.exitCode === null && c.p.signalCode === null);
+      for (const c of left) c.p.kill('SIGKILL');
+      await Promise.all(left.map((c) => c.exited));
     });
     after(async () => {
       for (const c of children)
