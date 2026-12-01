@@ -136,7 +136,9 @@ const TCP_USER_TIMEOUT_MS = envMs('RESTORE_TCP_USER_TIMEOUT_MS', 60_000);
  * - **الضخّ:** خرجُ `pg_restore` كانَ بلا حدّ — توقّفُه وpsql جاهزٌ للمزيد (‏لا ضغطَ رجوع) يُبقي COPY نشطاً فلا يُطبَّقُ
  *   حدُّ الخمولِ ولا TCP (‏الوصلةُ سليمة). الآنَ: لا بايتَ من `pg_restore` خلالَ `RESTORE_PUMP_STALL_TIMEOUT_MS` (‏افتراضيّاً
  *   = حدُّ الخطوة) **ومدخلُ psql غيرُ ممتلئ** ⇒ يُقتَلُ الاثنان بلا `COMMIT` ⇒ `RESTORE_COMMAND_FAILED`. ضغطُ الرجوعِ
- *   (‏الخادمُ مشغولٌ بعبارةٍ طويلة) ليسَ توقّفاً: الساعةُ تبدأُ من آخرِ بايتٍ أو آخرِ `drain`.
+ *   (‏الخادمُ مشغولٌ بعبارةٍ طويلة) ليسَ توقّفاً بهذا الحدّ: الساعةُ تبدأُ من آخرِ بايتٍ أو آخرِ `drain`، **وحدُّه حدُّ الخطوة**
+ *   (‏`WL-651`/`LIVE-78`: كانَ معفيّاً بلا حدّ ⇒ انقسامٌ صامتٌ عندَ `COPY ` علّقَ الأداةَ 10/10 والقفلُ ممسوك) ⇒
+ *   `psql لم يقرأْ مدخلَه …` ⇒ `RESTORE_COMMAND_FAILED` بلا `COMMIT`.
  */
 const CONNECT_TIMEOUT_MS = envMs('RESTORE_CONNECT_TIMEOUT_MS', 30_000);
 const PUMP_STALL_TIMEOUT_MS = envMs('RESTORE_PUMP_STALL_TIMEOUT_MS', STEP_TIMEOUT_MS);
@@ -1089,6 +1091,7 @@ async function restoreInOneTransaction(options, targetUrl, verified, tools) {
     let lastProgress = performance.now();
     /** @type {number | null} */
     let stalledMs = null;
+    let stalledOnBackpressure = false;
     const markProgress = () => {
       lastProgress = performance.now();
     };
@@ -1097,19 +1100,30 @@ async function restoreInOneTransaction(options, targetUrl, verified, tools) {
     const stallWatch = setInterval(
       () => {
         const idle = Math.round(performance.now() - lastProgress);
-        if (child.stdin.writableNeedDrain || idle < PUMP_STALL_TIMEOUT_MS) return;
+        // ‏`WL-651`: ضغطُ الرجوعِ لم يعدْ معفيّاً بلا حدّ. psql لا يقرأُ مدخلَه ⇐ ينتظرُ ردَّ عبارة؛ فحدُّه حدُّ ردِّ العبارة
+        // نفسُه (‏`RESTORE_STEP_TIMEOUT_MS`، كما لكلِّ عبارةٍ خارجَ الضخّ) لا رقمٌ جديد. كانَ: `pg_restore` يخرجُ وخرجُه
+        // محبوسٌ في الأنبوب فلا `close` ولا حدّ، والهدفُ مقفولٌ بلا نهاية (‏مقيس: 5/5 معلّقةٌ عندَ انقسامِ `COPY `).
+        const backpressure = child.stdin.writableNeedDrain;
+        if (idle < (backpressure ? STEP_TIMEOUT_MS : PUMP_STALL_TIMEOUT_MS)) return;
         stalledMs = idle;
+        stalledOnBackpressure = backpressure;
         clearInterval(stallWatch);
         // ‏psql أوّلاً: لا يُنهي COPY بما وصلَ ولا يُرسِلُ شيئاً بعدَه؛ ثمّ `pg_restore`.
         child.kill('SIGKILL');
         restoreProcess.kill('SIGKILL');
       },
-      Math.min(1_000, PUMP_STALL_TIMEOUT_MS),
+      Math.min(1_000, PUMP_STALL_TIMEOUT_MS, STEP_TIMEOUT_MS),
     );
     const restoreCode = /** @type {number} */ (await restoreExit);
     clearInterval(stallWatch);
     restoreProcess.stdout.off('data', markProgress);
     child.stdin.off('drain', markProgress);
+    if (stalledMs !== null && stalledOnBackpressure) {
+      throw new RestoreError(
+        RESTORE_ERRORS.COMMAND_FAILED,
+        `psql لم يقرأْ مدخلَه ${stalledMs} ms (‏حدُّ الخطوة ${STEP_TIMEOUT_MS} ms): الخادمُ لا يردُّ على عبارةٍ داخلَ الضخّ — قُتِلا بلا COMMIT: الهدفُ كما كان.`,
+      );
+    }
     if (stalledMs !== null) {
       throw new RestoreError(
         RESTORE_ERRORS.COMMAND_FAILED,

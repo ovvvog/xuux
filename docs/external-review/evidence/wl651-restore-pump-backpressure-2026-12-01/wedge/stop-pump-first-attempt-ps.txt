@@ -1,0 +1,16 @@
+11083 Ss   Tue Dec  1 10:52:48 2026 -                    /usr/lib/postgresql/18/bin/postgres -D /var/lib/postgresql/18/iso -c config_file=/etc/postgresql/18/iso/postgresql.conf
+11089 Ss   Tue Dec  1 10:52:48 2026 -                    postgres: 18/iso: io worker 2
+11090 Ss   Tue Dec  1 10:52:48 2026 -                    postgres: 18/iso: io worker 0
+11091 Ss   Tue Dec  1 10:52:48 2026 -                    postgres: 18/iso: io worker 1
+11092 Ss   Tue Dec  1 10:52:48 2026 -                    postgres: 18/iso: checkpointer 
+11093 Ss   Tue Dec  1 10:52:48 2026 -                    postgres: 18/iso: background writer 
+11095 Ss   Tue Dec  1 10:52:48 2026 -                    postgres: 18/iso: walwriter 
+11096 Ss   Tue Dec  1 10:52:48 2026 -                    postgres: 18/iso: autovacuum launcher 
+11097 Ss   Tue Dec  1 10:52:48 2026 -                    postgres: 18/iso: logical replication launcher 
+30771 Ss   Tue Dec  1 11:52:23 2026 -                    postgres: 18/iso: state state 127.0.0.1(34828) BIND
+30789 Ts   Tue Dec  1 11:52:23 2026 -                    postgres: 18/iso: state probe_l78_tgt_88e627 127.0.0.1(34842) COPY
+30857 Ss   Tue Dec  1 11:52:24 2026 -                    postgres: 18/iso: autovacuum worker probe_l78_tgt_88e627
+30904 Ss   Tue Dec  1 11:52:27 2026 -                    postgres: 18/iso: autovacuum worker template1
+30944 Ss   Tue Dec  1 11:52:34 2026 -                    postgres: 18/iso: state probe_l78_tgt_88e627 127.0.0.1(48280) startup
+31095 Ss   Tue Dec  1 11:52:37 2026 -                    postgres: 18/iso: autovacuum worker 
+Tue Dec  1 11:59:29 UTC 2026

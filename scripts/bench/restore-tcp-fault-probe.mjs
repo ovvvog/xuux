@@ -38,8 +38,11 @@ import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { up } from '../../src/persistence/migrator.mjs';
 import { createBackup } from '../backup.mjs';
+import { startFaultProxy } from '../../tests/helpers/pg-fault-proxy.mjs';
 
 const RESTORE_CLI = fileURLToPath(new URL('../restore.mjs', import.meta.url));
+const DIAG_PRELOAD = fileURLToPath(new URL('./restore-pump-diag.mjs', import.meta.url));
+const BLACKHOLE_SCENARIOS = new Set(['blackhole-pump', 'blackhole-connect']);
 const BLACKHOLE_HOST = '127.0.0.2';
 const TARGET_LOCK_CLASS = 0x5875_7578;
 const OLD_ROWS = 1500;
@@ -52,6 +55,8 @@ function parseArgs(argv) {
     deadline: 300,
     out: null,
     repeats: 1,
+    diag: false,
+    proxyPattern: 'COPY ',
   };
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
@@ -63,6 +68,10 @@ function parseArgs(argv) {
       o.env[k] = rest.join('=');
     } else if (a === '--deadline') o.deadline = Number(v);
     else if (a === '--repeats') o.repeats = Number(v);
+    else if (a === '--diag') {
+      o.diag = true;
+      i -= 1;
+    } else if (a === '--proxy-pattern') o.proxyPattern = String(v);
     else if (a === '--out') o.out = String(v);
     else throw new Error(`وسيطٌ غيرُ معروف: ${a}`);
     i += 1;
@@ -165,6 +174,19 @@ async function targetImage(name) {
   }
 }
 
+const VIEW_WAIT_MS = 2_000;
+const WEDGE_MS = 10_000;
+
+/** يستأنفُ خلفيّةً موقوفة؛ قد تكونُ انتهت (‏`ESRCH`) فلا يُسقِطُ ذلك الجولة. */
+function resumeStopped(pid) {
+  stoppedBackends.delete(pid);
+  try {
+    execFileSync('sudo', ['-n', 'kill', '-CONT', String(pid)], { stdio: 'ignore' });
+  } catch {
+    /* انتهت */
+  }
+}
+
 /** حالُ الخادم: خلفيّةُ الاستعادة (‏الحالة، الاستعلام) وحاملُ القفلِ الاستشاريِّ للهدف. */
 async function serverView(mon, target) {
   const r = await mon.query(
@@ -181,10 +203,10 @@ async function serverView(mon, target) {
   return { restore: r.rows, lock: l.rows };
 }
 
-function runRestore(dump, target, env) {
+function runRestore(dump, target, env, url) {
   const t0 = now();
   const child = spawn(process.execPath, [RESTORE_CLI, dump, '--database', target, '--force'], {
-    env: { ...process.env, ...env, DATABASE_URL: blackholeUrl() },
+    env: { ...process.env, ...env, DATABASE_URL: url },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   liveRestores.add(child);
@@ -226,13 +248,34 @@ async function scenarioRun(scenario, dump, o, rep) {
   /** @type {number | null} */
   let stoppedPid = null;
   let copySeen = false;
+  /** @type {Awaited<ReturnType<typeof startFaultProxy>> | null} */
+  let proxy = null;
+  let proxyFired = false;
+  const diagFile = o.diag ? path.join(o.out, `diag-${scenario}-${rep}-${Date.now()}.jsonl`) : null;
+  const env = { ...o.env };
+  if (diagFile !== null) {
+    env.XUUX_RESTORE_DIAG = diagFile;
+    env.NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ''} --import=${DIAG_PRELOAD}`.trim();
+  }
+  let url = BLACKHOLE_SCENARIOS.has(scenario) ? blackholeUrl() : urlFor('state');
   try {
+    if (scenario === 'proxy-copy') {
+      // ‏`WL-651`: الإعدادُ المعلَّقُ المعروف (‏`WL-643`): الوسيطُ يبتلعُ من أوّلِ بايتاتٍ فيها النمطُ وكلَّ ما بعدَها.
+      const a = new URL(adminUrl());
+      proxy = await startFaultProxy({ host: a.hostname, port: Number(a.port || 5432) });
+      const pu = new URL(proxy.urlFor(urlFor('state')));
+      pu.searchParams.set('sslmode', 'disable');
+      url = pu.toString();
+      void proxy.severOn(o.proxyPattern, { mode: 'stall', thenStallAll: true }).then(() => {
+        proxyFired = true;
+      });
+    }
     if (scenario === 'blackhole-connect') {
       blackholeOn();
       faultAt = now();
       mark('fault', { kind: 'blackhole' });
     }
-    const run = runRestore(dump, target, o.env);
+    const run = runRestore(dump, target, env, url);
     mark('tool-start');
     run.done.then((r) => {
       toolExit = r;
@@ -240,10 +283,36 @@ async function scenarioRun(scenario, dump, o, rep) {
     });
     const deadline = run.t0 + o.deadline * 1000;
     let lastView = null;
+    // ‏`SIGSTOP` يوقفُ الخلفيّةَ في أيِّ لحظة، وقد تكونُ ممسكةً بـLWLock: يتجمّدُ عندئذٍ كلُّ اتّصالٍ جديد واستعلامُ
+    // المراقبةِ نفسُه (‏قيسَ: `startup`/`BIND` على futex). فلا ننتظرُ المراقبةَ بلا حدّ: بعدَ خروجِ الأداةِ وتجمُّدِ
+    // المراقبةِ `WEDGE_MS` نُسجِّلُ ذلك ونستأنفُ الخلفيّةَ مبكّراً — زمنُ خروجِ الأداةِ قيسَ قبلَه فلا يتأثّر.
+    let pendingView = null;
+    let viewStuckSince = null;
     while (now() < deadline) {
-      const v = await serverView(ref.mon, target);
+      pendingView ??= serverView(ref.mon, target);
+      const v = await Promise.race([pendingView, sleep(VIEW_WAIT_MS).then(() => null)]);
+      if (v === null) {
+        viewStuckSince ??= now();
+        if (toolExit !== null && stoppedPid !== null && now() - viewStuckSince >= WEDGE_MS) {
+          mark('monitor-wedged', { ms: Math.round(now() - viewStuckSince), stoppedPid });
+          resumeStopped(stoppedPid);
+          mark('sigcont-early', { pid: stoppedPid });
+          stoppedPid = null;
+        }
+        continue;
+      }
+      pendingView = null;
+      viewStuckSince = null;
       lastView = v;
-      if (faultAt === null) {
+      if (faultAt === null && scenario === 'proxy-copy') {
+        if (proxyFired) {
+          faultAt = now();
+          mark('fault', { kind: 'proxy stall', pattern: o.proxyPattern });
+        } else if (toolExit !== null) {
+          mark('tool-exit-before-fault');
+          break;
+        }
+      } else if (faultAt === null) {
         let copy = v.restore.find((x) => x.state === 'active' && /^COPY /.test(x.q));
         if (scenario === 'stop-stmt') {
           if (copy) copySeen = true;
@@ -311,12 +380,14 @@ async function scenarioRun(scenario, dump, o, rep) {
     }
   } finally {
     if (stoppedPid !== null) {
-      execFileSync('sudo', ['-n', 'kill', '-CONT', String(stoppedPid)]);
-      stoppedBackends.delete(stoppedPid);
+      resumeStopped(stoppedPid);
       mark('sigcont', { pid: stoppedPid });
     }
-    blackholeOff();
-    mark('blackhole-off');
+    if (proxy !== null) await proxy.close().catch(() => undefined);
+    if (BLACKHOLE_SCENARIOS.has(scenario)) {
+      blackholeOff();
+      mark('blackhole-off');
+    }
   }
   // بعدَ رفعِ الانقطاع: هل تبقى خلفيّاتٌ معلّقة؟ (‏الخادمُ لا يعرفُ أنّ العميلَ مات إلّا بحدودِه.)
   const m = ref.mon;
@@ -344,8 +415,55 @@ async function scenarioRun(scenario, dump, o, rep) {
     before,
     after,
     afterBlackholeOffView: afterView,
+    diag: diagFile === null ? null : summarizeDiag(diagFile),
     timeline: timeline.map((e) => ({ ...e, t: Math.round(e.t - timeline[0].t) })),
   };
+}
+
+/**
+ * ‏ملخّصُ رصدِ الضخّ: أزمنةُ الأحداثِ، وآخرُ عيّنةٍ قبلَ خروجِ الأداة، وأطولُ مدّةٍ متّصلةٍ كانَ فيها `writableNeedDrain` صادقاً.
+ * الأزمنةُ من بدءِ عمليّةِ الاستعادة (‏ساعةُ العمليّةِ نفسِها)، لا من العطل.
+ */
+function summarizeDiag(file) {
+  let lines;
+  try {
+    lines = fs
+      .readFileSync(file, 'utf8')
+      .trim()
+      .split('\n')
+      .filter(Boolean)
+      .map((l) => JSON.parse(l));
+  } catch {
+    return { error: 'لا رصد' };
+  }
+  const events = lines.filter((l) => l.ev !== 'sample');
+  const samples = lines.filter((l) => l.ev === 'sample');
+  let longest = 0;
+  let start = null;
+  let maxLen = 0;
+  for (const s of samples) {
+    maxLen = Math.max(maxLen, s.psqlStdin?.length ?? 0);
+    if (s.psqlStdin?.needDrain === true) {
+      if (start === null) start = s.t;
+      longest = Math.max(longest, s.t - start);
+    } else start = null;
+  }
+  const last = samples.at(-1) ?? null;
+  const at = (name, ev) => events.find((e) => e.name === name && e.ev === ev)?.t ?? null;
+  const headline = {
+    pgRestoreExit: at('pg_restore', 'exit'),
+    pgRestoreClose: at('pg_restore', 'close'),
+    psqlExit: at('psql', 'exit'),
+    needDrainLongestMs: longest,
+    psqlStdinMaxBytes: maxLen,
+    lastNeedDrain: last?.psqlStdin?.needDrain ?? null,
+    lastStdinBytes: last?.psqlStdin?.length ?? null,
+    lastRestoreStdoutBytes: last?.restoreStdout?.length ?? null,
+    lastPsqlState: last?.psql?.state ?? null,
+    lastPsqlWchan: last?.psql?.wchan ?? null,
+    lastPsqlTxQueue: last?.psql?.sockets?.map((x) => x.txQueue) ?? null,
+  };
+  return { file: path.basename(file), headline, events, lastSample: last, samples: samples.length };
 }
 
 function environment() {
@@ -384,12 +502,13 @@ async function main() {
       `SELECT version() v, current_setting('tcp_keepalives_idle') ki, current_setting('tcp_user_timeout') ut`,
     )
   ).rows[0];
-  // سلامةُ البيئة: 127.0.0.2 يصلُ الخادمَ قبلَ الانقطاع.
-  await (async () => {
-    const c = new pg.Client({ connectionString: urlFor('state', BLACKHOLE_HOST) });
-    await c.connect();
-    await c.end();
-  })();
+  // سلامةُ البيئة: 127.0.0.2 يصلُ الخادمَ قبلَ الانقطاع (‏لسيناريوهاتِ الانقطاعِ وحدَها).
+  if (o.scenarios.some((x) => BLACKHOLE_SCENARIOS.has(x)))
+    await (async () => {
+      const c = new pg.Client({ connectionString: urlFor('state', BLACKHOLE_HOST) });
+      await c.connect();
+      await c.end();
+    })();
   blackholeOff();
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'xuux-probe-l78-'));
   const src = `probe_l78_src_${crypto.randomBytes(3).toString('hex')}`;
@@ -416,6 +535,7 @@ async function main() {
             backendGoneMs: r.serverRestoreBackendGoneMsFromFault,
             lockGoneMs: r.serverAdvisoryLockReleasedMsFromFault,
             unchanged: r.targetUnchanged,
+            diag: r.diag?.headline ?? null,
             err: r.stderrTail?.split('\n').at(-1)?.slice(0, 200),
           }),
         );

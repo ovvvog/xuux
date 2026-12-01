@@ -1,0 +1,12 @@
+ 2760 Ss   Tue Dec  1 11:59:53 2026 -                    postgres: 18/iso: state state 127.0.0.1(52422) idle
+ 2778 Ts   Tue Dec  1 11:59:53 2026 -                    postgres: 18/iso: state probe_l78_tgt_cf5fd1 127.0.0.1(52430) ALTER TABLE
+11083 Ss   Tue Dec  1 10:52:48 2026 -                    /usr/lib/postgresql/18/bin/postgres -D /var/lib/postgresql/18/iso -c config_file=/etc/postgresql/18/iso/postgresql.conf
+11089 Ss   Tue Dec  1 10:52:48 2026 -                    postgres: 18/iso: io worker 2
+11090 Ss   Tue Dec  1 10:52:48 2026 -                    postgres: 18/iso: io worker 0
+11091 Ss   Tue Dec  1 10:52:48 2026 -                    postgres: 18/iso: io worker 1
+11092 Ss   Tue Dec  1 10:52:48 2026 -                    postgres: 18/iso: checkpointer 
+11093 Ss   Tue Dec  1 10:52:48 2026 -                    postgres: 18/iso: background writer 
+11095 Ss   Tue Dec  1 10:52:48 2026 -                    postgres: 18/iso: walwriter 
+11096 Ss   Tue Dec  1 10:52:48 2026 -                    postgres: 18/iso: autovacuum launcher 
+11097 Ss   Tue Dec  1 10:52:48 2026 -                    postgres: 18/iso: logical replication launcher 
+SIGCONT 2778 12:00:34
