@@ -174,6 +174,44 @@ async function l78AssertRestored(pool) {
   assert.equal(ledger.rows[0].l, true);
 }
 
+/**
+ * ‏`WL-662` البند 4: كانَ الاختبارُ عندَ «تعذّرَ تأكيدُ حذفِها» يستطلعُ `pg_database` 60 ث ثابتة — لا يُميِّزُ «`DROP` جارٍ عندَ
+ * الخادمِ (‏مهلةُ العميلِ لا تُلغيه)» من «لا أحدَ يحذفُ» (‏فحصُ الأداةِ انقضى قبلَ إرسالِ `DROP`)؛ الثاني عيبٌ كانَ يُنتظَرُ له
+ * دقيقةً ثمّ يُنسَبُ إلى البطء. الآن: **دليلٌ** مطلوبٌ — القاعدةُ ذهبت، أو خلفيّةٌ نشطةٌ تُنفِّذُ `DROP DATABASE` لها (‏من
+ * `pg_stat_activity`)، وإلّا رسوبٌ فوريّ. ثمّ يُنتظَرُ **خروجُ تلك الخلفيّةِ بعينِها** (‏شرطٌ حقيقيّ)، وحدُّه مهلةُ الاختبارِ نفسُه.
+ * @param {pg.Client} admin
+ * @param {string} name
+ * @param {string} stderr
+ */
+async function awaitServerDrop(admin, name, stderr) {
+  const dropping = async () =>
+    (
+      await admin.query(
+        `SELECT pid FROM pg_stat_activity
+          WHERE pid <> pg_backend_pid() AND state = 'active'
+            AND query ~* '^\\s*DROP\\s+DATABASE' AND strpos(query, $1) > 0`,
+        [name],
+      )
+    ).rows.map((r) => r.pid);
+  const exists = async () =>
+    (await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', [name])).rowCount !== 0;
+  // ‏الخلفيّةُ أوّلاً ثمّ القاعدة: إن أتمَّت `DROP` بينَ الاستعلامين فالقاعدةُ غائبةٌ في الثاني (‏لا سباقَ يُنتِجُ رسوباً كاذباً).
+  const pids = await dropping();
+  if (!(await exists())) return;
+  assert.ok(
+    pids.length > 0,
+    `«تعذّرَ تأكيدُ حذفِها» والقاعدةُ باقيةٌ ولا خلفيّةَ تحذفُها — الحذفُ لم يُرسَل أو أُجهِض:\n${stderr}`,
+  );
+  for (;;) {
+    const live = await admin.query('SELECT 1 FROM pg_stat_activity WHERE pid = ANY($1::int[])', [
+      pids,
+    ]);
+    if (live.rowCount === 0) return;
+    // ‏استطلاعُ شرطٍ حقيقيٍّ (‏خروجُ خلفيّةٍ معيّنة) لا مهلةٌ سحريّة؛ لا إشعارَ من الخادمِ لخروجِ خلفيّةٍ أخرى.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
 test(
   'WL-624 LIVE-78: قتلُ عمليّةِ restore.mjs بـSIGKILL في منتصفِ pg_restore ⇒ لا COMMIT؛ الهدفُ كما كانَ مقروءاً، ولا [RESTORE_OK]، وإعادةُ المحاولةِ تنجح',
   { skip: skipWithoutDatabase, timeout: 180_000 },
@@ -334,16 +372,12 @@ test(
         // (‏`RESTORE_DROP_TIMEOUT_MS`، 10 ث) فقالت الأداةُ «تعذّرَ تأكيدُ حذفِها» — صادقة، ومهلةُ العميلِ لا تُلغي `DROP` عندَ
         // الخادم. حينئذٍ التوكيدُ نفسُه (‏القاعدةُ لا تبقى) بعدَ أن يُتِمَّ الخادمُ العبارة؛ وبلا ذلك التنبيهِ فوراً كما كان.
         const unconfirmed = /تعذّرَ تأكيدُ حذفِها/u.test(created.stderr);
-        const deadline = Date.now() + (unconfirmed ? 60_000 : 0);
-        let exists = await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', [fresh]);
-        while (exists.rowCount !== 0 && Date.now() < deadline) {
-          await new Promise((resolve) => setTimeout(resolve, 200));
-          exists = await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', [fresh]);
-        }
+        if (unconfirmed) await awaitServerDrop(admin, fresh, created.stderr);
+        const exists = await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', [fresh]);
         assert.equal(
           exists.rowCount,
           0,
-          `بقيت قاعدةُ الهدفِ التي أنشأتها استعادةٌ فاشلة${unconfirmed ? ' (‏بعدَ 60 ث من «تعذّرَ تأكيدُ حذفِها»)' : ''}:\n${created.stderr}`,
+          `بقيت قاعدةُ الهدفِ التي أنشأتها استعادةٌ فاشلة${unconfirmed ? ' (‏بعدَ انتهاءِ خلفيّةِ DROP عندَ الخادم)' : ''}:\n${created.stderr}`,
         );
       } finally {
         await admin.query(`DROP DATABASE IF EXISTS "${fresh}"`).catch(() => undefined);
