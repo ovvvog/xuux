@@ -22,7 +22,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn as spawnChild, spawnSync } from 'node:child_process';
-import { writeFileSync, unlinkSync, mkdtempSync, rmSync, existsSync, readFileSync, mkdirSync, chmodSync } from 'node:fs';
+import { writeFileSync, unlinkSync, mkdtempSync, rmSync, existsSync, readFileSync, mkdirSync, chmodSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import {
   startSim as startSimShared,
@@ -617,20 +617,51 @@ simTest('R2-01: محاكٍ حيٌّ بهويّةٍ غيرِ مقروءةٍ يُ�
 // ثمّ تمحو منطقةَ وسائطِها (‏process.title = ''، كما يفعلُ setproctitle) فيقرأُ /proc/<pid>/cmdline أصفاراً وهي حيّةٌ
 // ليست زومبي ولا خيطَ نواة. stopSim لا يُعلِنُ التوقّفَ ولا يحذفُ المجلّدَ ولا يُشيرُ إليها؛ وبعدَ إنهائِها بمقبضِ
 // الابنِ نفسِه يُعلَنُ التوقّفُ ويُحذَف.
+// ‏`WL-662` البند 1: كانَ «لم يُشَر إليها» يقرأُ `child.exitCode/signalCode` متزامناً بعدَ stopSim — والزائفُ يتجاهلُ SIGTERM،
+// والحقلانِ لا يتحدّثانِ إلّا في دورةِ حدثٍ لاحقة ⇒ التوكيدُ فارغٌ لـSIGTERM ولـSIGKILL معاً (‏طفرتانِ تمرّانِ عليه).
+// الآن الزائفُ يسجّلُ كلَّ إشارةٍ قابلةٍ للالتقاط، ويُجيبُ نداءً على stdin بما رآه — بعدَ \`setImmediate\` مضاعف، وإشارةٌ
+// أُرسِلَت **قبلَ** النداءِ (‏stopSim متزامن) جاهزةٌ في الاستطلاعِ نفسِه فيُعالَجُ معالِجُها قبلَ الردّ. وSIGKILL يمنعُ الردَّ فيسبقُه الخروج.
+const R201K_SIGNALS = ['SIGTERM', 'SIGINT', 'SIGHUP', 'SIGQUIT', 'SIGUSR1', 'SIGUSR2'];
 simTest('R2-01k: مالكٌ حيٌّ سطرُ أوامرِه فارغٌ من النواة ⇒ لا توقّفَ ولا حذفَ ولا إشارة', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'xuux-wl416-r201k-'));
   const fakeScript = join(dir, 'fake-swtpm.js');
   const blanked = join(dir, 'blanked');
   writeFileSync(
     fakeScript,
-    `process.on("SIGTERM", () => {}); process.title = ''; require('node:fs').writeFileSync(${JSON.stringify(blanked)}, '1');` +
-      'setTimeout(() => {}, 60000);',
+    `const seen = []; for (const s of ${JSON.stringify(R201K_SIGNALS)}) process.on(s, () => seen.push(s));` +
+      ` process.title = ''; require('node:fs').writeFileSync(${JSON.stringify(blanked)}, '1');` +
+      " process.stdin.on('data', () => setImmediate(() => setImmediate(() => process.stdout.write(JSON.stringify(seen) + '\\n'))));" +
+      ' setTimeout(() => {}, 60000);',
   );
-  const child = spawnChild(process.execPath, [fakeScript, '--tpmstate', `dir=${dir}`], { stdio: 'ignore', argv0: 'swtpm' });
-  const exited = new Promise((resolve) => child.once('exit', resolve));
+  const child = spawnChild(process.execPath, [fakeScript, '--tpmstate', `dir=${dir}`], {
+    stdio: ['pipe', 'pipe', 'ignore'],
+    argv0: 'swtpm',
+  });
+  const exited = new Promise((resolve) => child.once('exit', (code, signal) => resolve({ code, signal })));
+  /** سجلُّ الإشاراتِ من الزائفِ نفسِه، أو خروجُه (‏SIGKILL) — أيُّهما أوّلاً، بحدٍّ لا يُعلِّقُ الحزمة. */
+  const signalsSeen = () =>
+    new Promise((resolve, reject) => {
+      let buf = '';
+      const onData = (c) => {
+        buf += c;
+        const i = buf.indexOf('\n');
+        if (i >= 0) done(() => resolve(JSON.parse(buf.slice(0, i))));
+      };
+      const timer = setTimeout(() => done(() => reject(new Error('no reply from the fake within 10s'))), 10_000);
+      const done = (fn) => {
+        clearTimeout(timer);
+        child.stdout.off('data', onData);
+        fn();
+      };
+      child.stdout.setEncoding('utf8');
+      child.stdout.on('data', onData);
+      exited.then((e) => done(() => reject(new Error('the unreadable owner died: ' + JSON.stringify(e)))));
+      child.stdin.write('ping\n');
+    });
   try {
     for (let i = 0; i < 250 && !existsSync(blanked); i++) await new Promise((r) => setTimeout(r, 20));
     assert.ok(existsSync(blanked), 'the owner must have blanked its argument area');
+    assert.deepEqual(await signalsSeen(), [], 'control: the reply channel works and nothing was signalled yet');
     const raw = readFileSync(`/proc/${child.pid}/cmdline`);
     assert.ok(raw.length > 0 && raw.every((b) => b === 0), 'kernel reports an all-NUL command line');
     const stat = readFileSync(`/proc/${child.pid}/stat`, 'utf8');
@@ -638,8 +669,7 @@ simTest('R2-01k: مالكٌ حيٌّ سطرُ أوامرِه فارغٌ من ا�
     assert.deepEqual(discoverSimPids(dir), [], 'identity is unreadable: no proven owner');
     assert.equal(stopSim({ pid: child.pid, dir }), false, 'an unreadable live owner is not declared stopped');
     assert.equal(stateDirExists(dir), true, 'the state dir is kept');
-    assert.equal(child.exitCode, null, 'the unreadable process was not signalled');
-    assert.equal(child.signalCode, null);
+    assert.deepEqual(await signalsSeen(), [], 'the unreadable process received no signal (neither catchable nor SIGKILL)');
   } finally {
     child.kill('SIGKILL');
     await exited;
@@ -1197,10 +1227,10 @@ function withCleanupGuard(body) {
 // L10 (WL-656، LIVE-48): EACCES حقيقيٌّ في التنظيف (‏مجلّدٌ فرعيٌّ 0500 فيه ملفّ، لغيرِ root) — الملتقَطُ خطأُ الجسمِ
 // الأصليّ وخطأُ التنظيفِ مُرفَقٌ به، والمحاكي أُنهيَ فلا يتيم. كانَ يُرمى EACCES بدلَ خطأِ الجسم (‏caughtOriginal=false).
 const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
-test(
-  'L10: خطأُ تنظيفٍ حقيقيٌّ (EACCES) لا يحجبُ خطأَ الجسمِ الأصليّ ولا يتركُ يتيماً',
-  { skip: !sim ? 'swtpm/XUUX_TPM_SIM unavailable' : isRoot ? 'root تتجاوزُ أذوناتِ المجلّد فلا EACCES حقيقيّ' : false },
-  () => {
+// ‏`WL-662` البند 2: كانَ L10 **يُتخطّى** تحتَ root (‏root تتجاوزُ أذوناتِ المجلّد) فتُشغَّلُ الحزمةُ خضراءَ بلا هذا التوكيد.
+// الآن تحتَ root يُعادُ تشغيلُ **الاختبارِ نفسِه** بهويّةٍ غيرِ مميَّزة (‏`setpriv` إلى مالكِ الشجرة، أو nobody) حيثُ EACCES حقيقيّ، ويُشترَطُ
+// أن يمرَّ فيه مرّةً بلا تخطٍّ ولا رسوب. تعذُّرُ خفضِ الصلاحيّاتِ رسوبٌ لا تخطٍّ.
+function l10Body() {
     const s = startSim();
     const locked = join(s.dir, 'locked');
     mkdirSync(locked);
@@ -1228,6 +1258,44 @@ test(
     assert.doesNotMatch(caught.message, /orphan swtpm/, 'the owned simulator was terminated before the failed removal');
     assert.deepEqual(liveAfterGuard, [], 'no live swtpm owns the state dir after the guard');
     assert.equal(stateDirExists(s.dir), false);
+}
+test(
+  'L10: خطأُ تنظيفٍ حقيقيٌّ (EACCES) لا يحجبُ خطأَ الجسمِ الأصليّ ولا يتركُ يتيماً',
+  { skip: !sim ? 'swtpm/XUUX_TPM_SIM unavailable' : false },
+  () => {
+    if (!isRoot) return l10Body();
+    // ‏مالكُ ملفِّ الاختبارِ (‏غيرُ root يقرأُ الشجرةَ؛ ومالكُ المجلّدِ لا يتجاوزُ 0500 فـEACCES حقيقيّ) — وإلّا nobody.
+    const st = statSync(fileURLToPath(import.meta.url));
+    const [uid, gid] = st.uid === 0 ? [65534, 65534] : [st.uid, st.gid];
+    const r = spawnSync(
+      'setpriv',
+      [
+        `--reuid=${uid}`,
+        `--regid=${gid}`,
+        '--clear-groups',
+        process.execPath,
+        '--test',
+        '--test-reporter=tap',
+        '--test-name-pattern=^L10:',
+        fileURLToPath(import.meta.url),
+      ],
+      {
+        encoding: 'utf8',
+        // ‏‏`NODE_TEST_CONTEXT` الموروثُ يجعلُ node يرفضُ التشغيلَ المتداخل («run() is being called recursively») — يُنزَع.
+        env: { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'NODE_TEST_CONTEXT')), HOME: tmpdir() },
+        timeout: 90_000,
+      },
+    );
+    const out = `${r.stdout ?? ''}\n${r.stderr ?? ''}`;
+    assert.equal(r.error, undefined, `setpriv تعذّر: ${r.error?.message}`);
+    assert.equal(r.status, 0, 'L10 بهويّةٍ غيرِ مميَّزةٍ رسبَ أو تعذّر:\n' + out);
+    assert.match(out, /^# pass 1$/m, out);
+    // ‏البقيّةُ «تُتخطّى» لعدمِ مطابقةِ النمط؛ أمّا L10 نفسُه فـ`ok` بلا `# SKIP`.
+    const l10 = out.split('\n').filter((l) => /^(not )?ok \d+ - L10:/u.test(l));
+    assert.equal(l10.length, 1, out);
+    assert.match(l10[0] ?? '', /^ok /u, out);
+    assert.doesNotMatch(l10[0] ?? '', /# SKIP/u, out);
+    assert.match(out, /^# fail 0$/m, out);
   },
 );
 

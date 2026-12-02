@@ -1,0 +1,33 @@
+WL-662 — قياساتٌ خامّة (2026-12-02، Linux 6.1.155، 2 vCPU، Node v20.20.2)
+
+[6] قبل الإصلاح (cd6bf8c2):
+  restore s16.dump → PG13.23: ⛔ [42704] unrecognized configuration parameter "idle_session_timeout" (target not created)
+  restore s16.dump → PG15.20 --allow-cross-major-structure: نجحت، "نسخة الهجرة 38" — pg_auth_members.set_option غائبٌ في 15
+  migrate up على PG13/PG15: 1..23 طُبِّقت، 0024 فشلت 42601 ⇒ القاعدةُ على 23 بلا سياج
+[6] بعد الإصلاح:
+  PG13: ⛔ [RESTORE_SERVER_UNSUPPORTED] … 13 أقدمُ من الأدنى (16) — r662 غيرُ موجودة (0)
+  PG15: ⛔ [RESTORE_SERVER_UNSUPPORTED] … 15 — r662 غيرُ موجودة (0)
+  PG16: "قايس البيان 34 جدولاً ونسخة الهجرة 38." (1)
+  tests/persistence/min-server-wl662.test.mjs: PG15 3 pass/1 skip(CI-only)؛ PG13 كذلك؛ على الشيفرةِ القديمة: not ok 3, not ok 4
+  CI=true بلا XUUX_LEGACY_PG_URL ⇒ 4 fail (لا تخطٍّ صامت)
+  طفرات migrator.test.mjs (WL-662): بلا assertPoolServer ⇒ 2 fail؛ MIN=15 ⇒ 3 fail
+
+[5] RESTORE_PUMP_STALL_TIMEOUT_MS=20000، pg_restore مُغلَّف: head -c 65536; sleep 3; cat — PG16
+  قبل: idle=100 ⇒ RESTORE_TARGET_LOCK_LOST 2/2؛ idle=200 ⇒ OK 2/2؛ 400 ⇒ OK 2/2؛ 1000 ⇒ OK 2/2
+  بعد: 100 ⇒ RESTORE_ARGUMENT (لا قاعدة)؛ 999 ⇒ RESTORE_ARGUMENT (لا قاعدة)؛ 1000 ⇒ OK
+  restore-heartbeat-wl662.test.mjs 3/3؛ طفرات: لا رفض ⇒ 2 fail؛ نبضة=2×الحد ⇒ 2 fail؛ أرضية 100 ⇒ 3 pass (مكافئة)
+
+[4] restore-atomicity «موتُ pg_restore بعدَ ضخِّ نصفِ…»
+  عادي: pass 1
+  RESTORE_DROP_TIMEOUT_MS=1: القديم fail بعد 1m4.0s («بعدَ 60 ث»)؛ الجديد fail بعد 4.0s («ولا خلفيّةَ تحذفُها»)
+  RESTORE_DROP_TIMEOUT_MS=2000 + قفلُ COMMENT ON DATABASE محتجَزٌ 8 ث: «drop backend waiting» ثمّ released ⇒ pass 1
+
+[3] ceremony-pid-reuse-probe: --n 20 بلا حمل 80/80؛ تحتَ 3×yes 80/80 (S4 killSimTrue 6 مسلكٌ مشروع)
+  طفرة SIGTERM لفخٍّ غيرِ مملوك (S1): القديمُ بنومٍ 0 يمرُّ زوراً 1/20؛ الجديد 0/20
+  طفرة SIGKILL (S1): القديمُ بنومٍ 0 يمرُّ زوراً 3/20؛ الجديد 0/20
+  بنومِه الأصليّ 50 م‌ث: القديمُ والجديدُ يرسبانِ 0/5 في S1 لكلتا الطفرتين (على هذا المضيف)
+
+[2] L10: مستخدم uid 2000: pass 1؛ root (sudo): pass 1 عبرَ setpriv؛ طفرة «الابن يتخطّى» ⇒ fail 1
+
+[1] R2-01k: 20/20؛ طفرة SIGTERM في فرعِ الحيِّ غيرِ المقروء: القديم pass/الجديد fail؛ SIGKILL: القديم pass/الجديد fail
+  tpm-sim-ci.sh: tests 388، pass 280، fail 0، skipped 108 (212 سطرَ SKIP «pwsh unavailable» + 2 XUUX_CHANNEL_POC)

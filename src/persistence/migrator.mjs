@@ -15,6 +15,9 @@
  * 4. **كل هجرة في معاملة واحدة** مع صفّها في `public.schema_migrations`: فشلٌ في
  *    منتصف هجرة لا يُخلّف مخطَّطاً نصف مطبَّق ولا صفَّ نسخةٍ لم تكتمل.
  * 5. **قفل استشاري** يمنع مُهاجرين متزامنين من تطبيق نفس الهجرة مرتين.
+ * 6. **إصدارُ الخادمِ الأدنى (‏`WL-662`):** PostgreSQL ‏16 فما فوق، يُفحَصُ قبلَ القفلِ وقبلَ أيِّ هجرة
+ *    (‏`MIGRATION_SERVER_UNSUPPORTED`). مقيسٌ على 13.23 و15.20: الهجراتُ 1–23 تُطبَّقُ ثمّ تفشلُ 0024 بـ`42601`
+ *    فتبقى القاعدةُ على 23 بلا سياج — كلُّ هجرةٍ في معاملتِها فلا يُرجَعُ ما سبقَها.
  *
  * **حدٌّ معلن:** الهجرات التي تحتوي `CREATE INDEX CONCURRENTLY` أو `VACUUM` لا
  * تعمل داخل معاملة، ولا تُدعم هنا اليوم؛ من احتاجها يُصرّح بها في خطوة قادمة
@@ -45,7 +48,50 @@ export const MIGRATION_ERRORS = Object.freeze({
   CHECKSUM_MISMATCH: 'MIGRATION_CHECKSUM_MISMATCH',
   MISSING_FILE: 'MIGRATION_MISSING_FILE',
   NOTHING_TO_REVERT: 'MIGRATION_NOTHING_TO_REVERT',
+  SERVER_UNSUPPORTED: 'MIGRATION_SERVER_UNSUPPORTED',
 });
+
+/**
+ * ‏`WL-662`: أدنى إصدارٍ رئيسيٍّ للخادم. مصدرُه المخطّطُ لا اختيار: ‏`GRANT … WITH INHERIT TRUE, SET FALSE`
+ * (‏`0025_fence_lease_reaper`) وعمودُ `pg_auth_members.set_option` (‏`0026`، `0035`) من PostgreSQL 16.
+ */
+export const MIN_SERVER_MAJOR = 16;
+
+/**
+ * يرفضُ خادماً أقدمَ من `MIN_SERVER_MAJOR` أو رقماً غيرَ مقروء (‏فشلٌ مغلق).
+ * @param {unknown} serverVersionNum قيمةُ `server_version_num` كما أجابَ بها الخادم.
+ * @param {(code: string, message: string) => Error} [makeError]
+ * @returns {number} الإصدارُ الرئيسيّ.
+ */
+export function assertSupportedServer(serverVersionNum, makeError) {
+  const make =
+    makeError ??
+    ((_code, message) => new MigrationError(MIGRATION_ERRORS.SERVER_UNSUPPORTED, message));
+  const num = Number(serverVersionNum);
+  if (!Number.isInteger(num) || num < 10_000) {
+    throw make(
+      'SERVER_UNSUPPORTED',
+      `تعذّرَ قراءةُ إصدارِ الخادم (‏server_version_num = ${String(serverVersionNum)}) — لا مضيَّ بلا إصدارٍ معلوم.`,
+    );
+  }
+  const major = Math.floor(num / 10_000);
+  if (major < MIN_SERVER_MAJOR) {
+    throw make(
+      'SERVER_UNSUPPORTED',
+      `خادمُ PostgreSQL ${major} أقدمُ من الأدنى المدعوم (‏${MIN_SERVER_MAJOR}): المخطّطُ يستعملُ خياراتِ العضويّةِ (‏INHERIT/SET) وعمودَ pg_auth_members.set_option — لم يُلمَسْ شيء.`,
+    );
+  }
+  return major;
+}
+
+/**
+ * @param {import('pg').Pool} pool
+ * @returns {Promise<number>}
+ */
+async function assertPoolServer(pool) {
+  const result = await pool.query(`SELECT pg_catalog.current_setting('server_version_num') AS v`);
+  return assertSupportedServer(result.rows[0]?.['v']);
+}
 
 export class MigrationError extends Error {
   /**
@@ -232,6 +278,8 @@ export function assertConsistent(migrations, applied) {
  * @returns {Promise<T>}
  */
 async function withMigrationLock(pool, work) {
+  // ‏`WL-662`: قبلَ القفلِ وقبلَ أيِّ هجرة — خادمٌ قديمٌ كانَ يُطبِّقُ 1–23 ثمّ يفشل.
+  await assertPoolServer(pool);
   const client = await pool.connect();
   try {
     await client.query('SELECT pg_advisory_lock($1)', [ADVISORY_LOCK_KEY]);

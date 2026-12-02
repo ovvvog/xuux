@@ -90,20 +90,38 @@ print('owner', owner.pid, flush=True)
 sys.stdin.readline()
 time.sleep(delay)
 owner.kill(); owner.wait()
-tc = 'import signal,time,sys\\ndef h(*a):\\n  open(%r,"w").close()\\nsignal.signal(signal.SIGTERM, h)\\ntime.sleep(60)' % mark
+# ‏\`WL-662\` البند 3: الحكمُ من الفخِّ نفسِه لا من توقيت. إشارةٌ ختاميّةٌ (‏SIGRTMIN+1، رقمُها > 15) تُنهيه بـ0 إن لم يرَ
+# SIGTERM وبـ3 إن رآه: النواةُ تُسلِّمُ المعلَّقَ الأصغرَ رقماً أوّلاً، وPython يُشغِّلُ المعالِجاتِ تصاعدياً — فـSIGTERM أُرسِلَ قبلَها
+# (‏killSim متزامن) يُعالَجُ قبلَها حتماً. و\`settid\` (‏أبوه) يُبلِّغُ كيفَ انتهى: «exited 0» نظيف، «exited 3» بلغَه SIGTERM،
+# «signalled 9» قتلَه أحدٌ بـSIGKILL. كانَ: نومٌ ثابتٌ 50 م‌ث ثمّ \`trap.poll()\` — وذاكَ يفحصُ settid لا الفخّ.
+tc = ('import signal,os,time\\nseen=[]\\n'
+      'def h(*a):\\n  open(%r,"w").close(); seen.append(1)\\n'
+      'signal.signal(signal.SIGTERM, h)\\n'
+      'signal.signal(signal.SIGRTMIN + 1, lambda *a: os._exit(3 if seen else 0))\\n'
+      'print("ready", flush=True)\\n'
+      'while True: time.sleep(60)') % mark
 targv = ['swtpm', '-c', tc, '--tpmstate', 'dir=' + other] if mode in ('S3', 'S4') else ['python3', '-c', tc, 'innocent']
 if targv[0] == 'swtpm':
     trap = subprocess.Popen([settid, str(owner.pid), 'bash', '-c', 'exec -a swtpm "$0" "$@"', sys.executable] + targv[1:], stdout=subprocess.PIPE, text=True)
 else:
     trap = subprocess.Popen([settid, str(owner.pid)] + targv, stdout=subprocess.PIPE, text=True)
-tp = trap.stdout.readline().strip()
-print('trap', tp, flush=True)
+# ‏سطرانِ بأيِّ ترتيب: رقمُ الفخِّ من settid و«ready» من الفخِّ بعدَ تثبيتِ معالِجَيه (‏قبلَه SIGTERM يقتلُه بالفعلِ الافتراضيّ).
+tp = None
+ready = False
+while tp is None or not ready:
+    line = trap.stdout.readline()
+    if line == '': break
+    line = line.strip()
+    if line == 'ready': ready = True
+    elif line.isdigit(): tp = line
+    else: print('trap-early', line, flush=True)
+print('trap', tp, 'ready' if ready else 'not-ready', flush=True)
 sys.stdin.readline()
-alive_before_cleanup = trap.poll() is None
-try: os.kill(int(tp), signal.SIGKILL)
+try: os.kill(int(tp), signal.SIGRTMIN + 1)
 except Exception: pass
 rest = trap.stdout.read().strip()
-print('end', 'alive' if alive_before_cleanup else 'dead', rest, flush=True)
+trap.wait()
+print('end', rest, flush=True)
 `;
 writeFileSync(join(work, 'controller.py'), CONTROLLER);
 
@@ -171,7 +189,6 @@ async function iteration(mode, i) {
     };
     result = killSim(ownerPid, { dir: d, graceMs: 600, readCmdline: stale });
   }
-  await new Promise((r) => setTimeout(r, 50));
   ctl.stdin.write('done\n');
   const end = await next();
   await new Promise((r) => ctl.once('exit', r));
@@ -183,8 +200,10 @@ async function iteration(mode, i) {
     reused: trapPid === ownerPid,
     scannedOwner: scanned.length === 1 && scanned[0] === ownerPid,
     killSim: result,
-    trapGotSigterm: existsSync(mark),
-    trapAliveUntilProbeEnd: end.startsWith('end alive'),
+    trapGotSigterm: existsSync(mark) || /\bexited 3\b/u.test(end),
+    // ‏«exited 0» = الفخُّ عاشَ حتى الإشارةِ الختاميّةِ ولم يرَ SIGTERM؛ «signalled 9» = قتلَه SIGKILL (‏killSim).
+    trapAliveUntilProbeEnd: /\bexited [03]\b/u.test(end),
+    trapExit: end.replace(/^end\s*/u, ''),
     end,
   };
   // S1–S3: الفخُّ قائمٌ قبلَ النداء فلا يجوزُ true. S4: المالكُ يموتُ أثناءَ المهلة، فـtrue صادقٌ إن رأى ESRCH في الفجوةِ

@@ -21,6 +21,9 @@ import { registerTmpRoot } from '../helpers/tmp-roots.mjs';
 import {
   DEFAULT_MIGRATIONS_DIR,
   MIGRATION_ERRORS,
+  MIN_SERVER_MAJOR,
+  MigrationError,
+  assertSupportedServer,
   down,
   loadMigrations,
   readApplied,
@@ -1987,3 +1990,57 @@ describe(
     });
   },
 );
+
+// ‏`WL-662`: إصدارُ الخادمِ الأدنى قبلَ القفلِ وقبلَ أيِّ هجرة. مقيسٌ قبلَ الإصلاح على 13.23 و15.20: الهجراتُ 1–23
+// تُطبَّقُ ثمّ تفشلُ 0024 بـ`42601` فتبقى القاعدةُ على 23 بلا سياج. بلا قاعدة: مِحاكاةُ مجمّعٍ يُسجِّلُ كلَّ نداء.
+describe('WL-662: إصدارُ الخادمِ الأدنى للهجرات', () => {
+  /**
+   * @param {string} versionNum
+   */
+  function fakePool(versionNum) {
+    /** @type {string[]} */
+    const calls = [];
+    const pool = {
+      calls,
+      /** @param {string} text */
+      async query(text) {
+        calls.push(`query:${text}`);
+        if (/server_version_num/u.test(text)) return { rows: [{ v: versionNum }] };
+        throw new Error(`نداءٌ غيرُ متوقَّعٍ قبلَ الرفض: ${text}`);
+      },
+      async connect() {
+        calls.push('connect');
+        throw new Error('لا اتّصالَ ولا قفلَ قبلَ فحصِ الإصدار');
+      },
+    };
+    return pool;
+  }
+
+  it('assertSupportedServer: 16 وما فوقُ مقبول، وما دونَه أو غيرُ المقروءِ مرفوضٌ بالرمز', () => {
+    assert.equal(MIN_SERVER_MAJOR, 16);
+    assert.equal(assertSupportedServer('160000'), 16);
+    assert.equal(assertSupportedServer(180006), 18);
+    for (const bad of ['150020', '130023', '90600', '', 'x', undefined, null, '16.0']) {
+      assert.throws(
+        () => assertSupportedServer(bad),
+        (e) => e instanceof MigrationError && e.code === MIGRATION_ERRORS.SERVER_UNSUPPORTED,
+        String(bad),
+      );
+    }
+  });
+
+  for (const [label, run] of /** @type {const} */ ([
+    ['up', (/** @type {any} */ p) => up(p)],
+    ['down', (/** @type {any} */ p) => down(p)],
+  ])) {
+    it(`${label} على خادمٍ 15 ⇒ MIGRATION_SERVER_UNSUPPORTED قبلَ أيِّ اتّصالٍ أو قفلٍ أو كتابة`, async () => {
+      const pool = fakePool('150020');
+      await assert.rejects(
+        run(pool),
+        (e) => e instanceof MigrationError && e.code === MIGRATION_ERRORS.SERVER_UNSUPPORTED,
+      );
+      assert.equal(pool.calls.length, 1, pool.calls.join('\n'));
+      assert.match(pool.calls[0] ?? '', /server_version_num/u);
+    });
+  }
+});
