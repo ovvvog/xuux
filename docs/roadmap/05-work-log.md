@@ -1,3 +1,22 @@
+### [2026-12-02] — WL-662 — **ستُّ ملاحظاتِ مراجعةٍ متابَعة: كلُّها صحيحةٌ ومُصلَحةٌ بسببِها، ولكلٍّ انحدارٌ بطفرة؛ والسادسةُ أوسعُ ممّا قيل — الخادمُ الأدنى 16 لا 14**
+
+- **المنفِّذ:** Perplexity Computer (‏Claude Opus 5.5) بتفويضِ المالكِ الشامل. **لا مراجعةَ مستقلّة**: التحقّقُ بقياسٍ وطفراتٍ تُعادُ.
+- **المسار والخطوة:** فرعُ `wl-662-reviewer-followups` من `wl-532-533-integration@cd6bf8c2`. `main` و`#545` لم يُمسّا؛ لا هجرةَ إنتاجيّةَ ولا نشر.
+- **الحالةُ بعدَ العمل:** 🟡 في طلبٍ إلى فرعِ التكامل.
+- **ما تمَّ فعلاً:**
+  1. **R2-01k:** «لم يُشَر إليها» كانَ فارغاً (‏الحقلانِ يتحدّثانِ لاحقاً والزائفُ يتجاهلُ SIGTERM)؛ الآنَ سجلُّ الإشاراتِ من الزائفِ نفسِه بنداءِ stdin. طفرتا SIGTERM/SIGKILL: القديمُ يمرُّ والجديدُ يرسب.
+  2. **L10 تحتَ root:** إعادةُ تشغيلِ الاختبارِ نفسِه بـ`setpriv` إلى مالكِ الشجرة بدلَ التخطّي؛ مقيسٌ تحتَ sudo 1/1.
+  3. **المسبار:** الحكمُ من الفخِّ بإشارةٍ ختاميّةٍ `SIGRTMIN+1` لا بنومٍ 50 م‌ث و`poll()` على settid؛ القديمُ بنومٍ 0 يمرُّ زوراً 1/20 و3/20، والجديدُ 0/20 بلا نوم.
+  4. **ذرّيّةُ الاستعادة:** دليلُ `DROP` جارٍ عندَ الخادمِ مطلوبٌ بدلَ استطلاعِ 60 ث؛ الرسوبُ الحقيقيُّ بعدَ 4 ث لا 64.
+  5. **النبضة:** `RESTORE_IDLE_TX_TIMEOUT_MS` ≥ 1000 وإلّا `RESTORE_ARGUMENT`، والنبضةُ ربعُ الحدّ؛ قبلَه idle=100 ⇒ `RESTORE_TARGET_LOCK_LOST` 2/2.
+  6. **الخادمُ الأدنى 16:** الهجرةُ على 13/15 كانت تقفُ على 23 بلا سياج، والاستعادةُ على 15 **نجحت** بمخطّطٍ لا يعمل؛ الآنَ `MIGRATION_SERVER_UNSUPPORTED`/`RESTORE_SERVER_UNSUPPORTED` قبلَ أيِّ لمس، و**خادمُ PostgreSQL 15 حقيقيٌّ في CI** يُثبتُه (‏غيابُه هناك رسوب).
+- **الأدلّة:** `docs/ops/wl662-reviewer-followups-2026-12-02.md`؛ `docs/external-review/evidence/wl662-reviewer-followups-2026-12-02/`.
+- **ما لم يتمَّ ولماذا:** PG13 في CI (‏15 يكفي للبوّابة)؛ مسارُ `DROP` المعلَّقِ مقيسٌ يدوياً لا اختباراً دائماً؛ المسبارُ يدويٌّ لا في CI؛ `pwsh` غيرُ مثبَّتٍ محلّيّاً (‏CI يُثبِّتُه).
+- **الديون:** لا صفَّ جديدٌ ولا مُغلَق؛ العرضُ الموحَّد كما هو (‏72 + `RISK-0054`). `RISK-0054 = NO-GO`.
+- **الـcommit:** على الفرع `wl-662-reviewer-followups` (‏انظرِ الطلب).
+- **الأثر:** ستّةُ مواضعَ كانَ الأخضرُ فيها لا يُثبتُ ما يدّعيه صارت تُثبتُه، وعيبٌ حقيقيٌّ (‏استعادةٌ «ناجحةٌ» على 15) أُغلِق.
+- **الملفات المتأثرة:** `src/persistence/migrator.mjs`، `scripts/restore.mjs`، `tests/persistence/migrator.test.mjs`، `tests/persistence/restore-heartbeat-wl662.test.mjs`، `tests/persistence/min-server-wl662.test.mjs`، `tests/persistence/restore-atomicity.test.mjs`، `scripts/bench/ceremony-pid-reuse-probe.mjs`، `tests/sim/tpm-ceremony-wl416.test.mjs`، `.github/workflows/ci.yml`، `docs/RECOVERY.md`، `docs/ops/wl662-reviewer-followups-2026-12-02.md`، `docs/external-review/evidence/wl662-reviewer-followups-2026-12-02/measurements.txt`، `docs/external-review/evidence/wl662-reviewer-followups-2026-12-02/item3-probe-n20-noload.jsonl`، `docs/external-review/evidence/wl662-reviewer-followups-2026-12-02/item3-probe-n20-yes3.jsonl`، `docs/roadmap/05-work-log.md`، `PROJECT_STATUS.md`، `docs/HANDOFF.md`، `docs/ROOT_OF_TRUST.md`
+
 ### [2026-12-02] — WL-661 — **`WL-558`: الإغلاقُ بمعاييرِه المكتوبة — التفسيرُ بدليل، و50 تشغيلاً كاملاً نظيفاً، وCI أخضرُ على التكامل**
 
 - **المنفِّذ:** Perplexity Computer (‏Claude Opus 5.5) بتفويضِ المالكِ الشامل. لا مراجعةَ مستقلّة: الإغلاقُ بقياسٍ يُعادُ تشغيلُه لا بحكمِ مراجع، ومراجعاتُ `WL-644`/`WL-646` من العائلةِ نفسِها.
