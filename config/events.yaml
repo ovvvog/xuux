@@ -98,8 +98,11 @@ channels:
         version: 1
         required: [id, reason]
       - type: agent.registered
-        version: 1
-        required: [capabilities, id, role]
+        # النسخةُ 2 (‏`WL-665`/`LIVE-26`): القيدُ المختومُ صارَ مخزنَ الهويّةِ الدائم، فكلُّ موضعِ نشرٍ
+        # يحملُ ما يُعيدُ البناءَ (‏`name`/`owner`/`kind`/`certificate` العامّة بلا مفتاحٍ خاصّ).
+        # إضافةُ إلزاميٍّ كسرُ توافقٍ يُعلَنُ برفعِ النسخة؛ وقيودُ النسخةِ 1 توقِفُ الإقلاعَ صراحةً.
+        version: 2
+        required: [capabilities, certificate, id, kind, name, owner, role]
       - type: agent.retired
         version: 1
         required: [id, reason]
