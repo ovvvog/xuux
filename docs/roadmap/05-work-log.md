@@ -8,9 +8,10 @@
   2. **`DOC-21`:** الإبقاءُ مرجعاً دائماً؛ رأسُ `docs/audit/template-allowlist.txt` وسطرا `README.md` و`docs/PROJECT_MAP.md`.
   3. **`OPS-1/R7-COST`:** قبولُ الثمنِ بلا تضييقٍ (‏كلُّ تضييقٍ بقعةٌ عمياء، والأتمتةُ قائمة).
   4. **`LIVE-54`:** الإصلاحُ على `main`، وإعادةُ القياسِ بطفرةِ «لا تعقيم» تُسقطُ اختبارَه.
+  5. **`LIVE-40` (ج):** مسارُ التطويرِ في `halt-switch`/`anchor-log` يبقى مباشراً، والإنتاجُ محروسٌ بالقصود: طفرتا نزعِ التحويلِ (‏`L40-M1`/`L40-M2`) تُسقطُ كلٌّ منهما 3 اختباراتٍ في `production-cli-hsm`. الصفُّ لا يُغلَق ((أ)(ب) للمجلس)؛ صنفُه `C`→`D`.
 - **الأدلّة:** `docs/decisions/WL-657-delegated-debt-decisions.md`، و`docs/external-review/evidence/wl657-debt-sweep-2026-12-02/`.
 - **ما لم يتمَّ ولماذا:** زمنُ «حُمرةِ» `main` بعدَ أتمتةِ القياسِ لم يُقَس؛ ولا مراجعةَ مستقلّةً لـ`LIVE-54` بعدَ إصلاحِه.
-- **الديون:** خروجُ `DOC-21` و`LIVE-54` و`OPS-1/R7-COST` 🟢؛ §8 من 75 إلى 72 صفّاً (‏`C = 24`). `RISK-0054 = NO-GO`.
+- **الديون:** خروجُ `DOC-21` و`LIVE-54` و`OPS-1/R7-COST` 🟢؛ §8 من 75 إلى 72 صفّاً (‏`C = 23`، `D = 47` بانتقالِ `LIVE-40`). `RISK-0054 = NO-GO`.
 - **الملفات المتأثرة:** `docs/decisions/WL-657-delegated-debt-decisions.md`، `docs/external-review/evidence/wl657-debt-sweep-2026-12-02/`، `docs/audit/template-allowlist.txt`، `README.md`، `docs/PROJECT_MAP.md`، `docs/roadmap/06-debt-register.md`، `docs/roadmap/UNIFIED_DEBT_REGISTER.md`، `docs/roadmap/05-work-log.md`، `PROJECT_STATUS.md`، `docs/HANDOFF.md`.
 - **الـcommit:** يُسجَّلُ في الطلب.
 - **الأثر:** لا يبقى في السجلِّ قرارٌ منسوبٌ إلى المالكِ وهو ضمنَ التفويض في هذه الصفوفِ الثلاثة، والباقي موسوماً «مالك» له سببٌ مكتوب.
