@@ -1,0 +1,18 @@
+WL-665 mutation round — base commit 3c87e1ee, 2026-12-02T11:42:15Z
+baseline:
+## baseline
+# pass 12
+# fail 0
+## M1 entrypoint skips restore (pre-WL-665 behaviour)
+# pass 8
+# fail 4
+## M2 witness ignores state transitions
+# pass 8
+# fail 4
+## M3 witness lets revoked return
+# pass 11
+# fail 1
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+## M4 registered event without certificate
+# pass 7
+# fail 5

@@ -30,6 +30,7 @@ import { isProductionRuntime } from '../root-of-trust/production-boot.mjs';
 import {
   createProductionRootOfTrust,
   quarantineFromSealedLog,
+  agentsFromSealedLog,
   grantsFromSealedLog,
 } from '../root-of-trust/production-runtime.mjs';
 import { CrownGateway } from '../root-of-trust/crown.mjs';
@@ -242,6 +243,10 @@ export async function createProductionSystem(env, options, deps = {}) {
   //     طلب — فإعادةُ التشغيلِ لا تُخرجُ محجوراً من حجرِه. ويُنتظَرُ ختمُ قيودِ الإعادة.
   chain.quarantine.restore(await quarantineFromSealedLog(rootOfTrust.log));
   await enforcementLog.flush();
+  // 7أ'. `LIVE-26` (‏`WL-665`): سجلُّ الوكلاءِ يُعادُ من السجلِّ المختومِ قبلَ أيِّ طلبٍ —
+  //      وكيلٌ مسجَّلٌ أو محجورٌ أو ملغى قبلَ إعادةِ التشغيلِ يبقى بهويّتِه وحالتِه بعدَها،
+  //      لا `IDENTITY_UNKNOWN`. المخزنُ هو السجلُّ المختومُ نفسُه (‏لا كاتبَ ثانٍ في الجذر).
+  await chain.registry.restore(await agentsFromSealedLog(rootOfTrust.log));
 
   // 7ب. `WL-302`: حداثةُ الأمرِ الملكيِّ على مفتاحِ الإيقافِ تُقاسُ بالساعةِ
   //     الموثوقةِ نفسِها لا بساعةِ الجهاز — وبلاها يُرفَضُ كلُّ أمرٍ في الإنتاج.

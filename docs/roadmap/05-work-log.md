@@ -1,3 +1,24 @@
+### [2026-12-02] — WL-665 — **سجلُّ الوكلاءِ يدومُ عبرَ إعادةِ تشغيلِ الإنتاج (‏`LIVE-26`): السجلُّ المختومُ هو مخزنُ الهويّات**
+
+- **المنفِّذ:** Perplexity Computer (‏Claude Opus 5.5) بتفويضِ المالكِ الشامل. **لا مراجعةَ مستقلّة.**
+- **المسار والخطوة:** فرعُ `wl-665-agent-registry-durable` من `wl-664-reader-floor`. `main` و`#545` لم يُمسّا؛ لا هجرةَ ولا نشر.
+- **الحالةُ بعدَ العمل:** 🟡 في طلبٍ إلى فرعِ التكامل.
+- **ما تمَّ فعلاً:**
+  1. اختيرَ السجلُّ المختومُ مخزناً بالتفويضِ، ورُفِضَ PostgreSQL وملفُّ الحالةِ الجديد (‏`docs/decisions/WL-665-agent-registry-store.md`).
+  2. صارَ `agent.registered` يحملُ ما يُعيدُ البناء، وصارَ `transition()` ينتظرُ الختم.
+  3. يعيدُ `agentsFromSealedLog()` السجلَّ مُغلَقاً، ويستعيدُه `createProductionSystem` قبلَ أيِّ طلب.
+- **القياس:** `tests/production/wl-665-agent-registry-restart.test.mjs` نجحَ في 12 من 12. وأسقطَت أربعُ طفراتٍ اختباراتِها: 4 و4 و1 و5.
+- **تصحيحٌ على `WL-663`:** أسقطَ تغييرُ §8 في `WL-663` أربعةَ اختباراتٍ في `tests/tooling/guard-doc-counts.test.mjs` تثبّتُ الأعدادَ القديمة. كشفَها تشغيلُها هنا، فأُصلِحَت على فرعِ `WL-663` نفسِه قبلَ دفعِه (‏`f915543e`). وحُدِّثَت هنا إلى 65 صفّاً و`C = 12`، والشاهدُ `LIVE-24`.
+- **ما لم يتمَّ ولماذا:**
+  - قيودُ ما قبلَ `WL-665` تُوقِفُ الإقلاع. الترحيلُ قرارُ إنتاج.
+  - كلفةُ الإقلاعِ على سجلٍّ كبيرٍ لم تُقَس.
+- **الديون:** أُغلِقَ `LIVE-26` 🟢، فصارَت §8 ‏65 صفّاً و`C = 12`. `RISK-0054 = NO-GO`.
+- **الـcommit:** على الفرع `wl-665-agent-registry-durable` (‏انظرِ الطلب).
+- **الأثر:** وكيلٌ محجورٌ قبلَ إعادةِ التشغيلِ يبقى محجوراً بعدَها، ولا يُرَدُّ `IDENTITY_UNKNOWN`.
+- **إذنُ المالكِ بالفرقِ المحميّ (‏حارسُ `WL-429`):** الملفّاتُ الثلاثةُ في نطاقِ الإقلاعِ المحميّ. عُرِضَت فروقُها ببصماتِها على المالك، فأذنَ صراحةً في 2026-12-02 16:30 +03: «أذنتُ بالفرقين كما هما». أُضيفَ الإذنُ استثناءً مسمّى `WL665_OWNER_AUTHORIZED` في `tests/sim/tpm-ceremony-guard.test.mjs`. وطفرةُ سطرٍ في كلٍّ من الملفّاتِ الثلاثة تُعيدُ رسوبَ الحارس (‏3 من 3).
+- **عقدُ الحدث (‏حاجزُ الأحداث `R3`/`R6`):** أوقفَ الخطّافُ الدفعَ لأنّ `agent.registered` صارَ يُرسلُ `name`/`owner`/`kind`/`certificate` بلا إعلان. فأُعلِنَت إلزاميّةً في `config/events.yaml`، ورُفِعَت النسخةُ إلى 2 لأنّ إضافةَ إلزاميٍّ كسرُ توافق. ولم يُمَسَّ خطُّ الأساس. `guard:events` ناجح، و395 اختباراً في الأحداثِ والهويّةِ والحواجزِ و`wl-665` ناجحة.
+- **الملفات المتأثرة:** `src/identity/agent-registry.mjs`، `src/root-of-trust/production-runtime.mts`، `src/production/entrypoint.mjs`، `tests/production/wl-665-agent-registry-restart.test.mjs`، `tests/tooling/guard-doc-counts.test.mjs`، `docs/decisions/WL-665-agent-registry-store.md`، `docs/external-review/evidence/wl665-agent-registry-2026-12-02/mutations.txt`، `docs/roadmap/06-debt-register.md`، `docs/roadmap/UNIFIED_DEBT_REGISTER.md`، `docs/roadmap/05-work-log.md`، `PROJECT_STATUS.md`، `docs/HANDOFF.md`، `docs/ROOT_OF_TRUST.md`، `tests/sim/tpm-ceremony-guard.test.mjs`، `docs/CURRENT_STATE.md`، `config/events.yaml`
+
 ### [2026-12-02] — WL-664 — **العاملُ القارئُ يحملُ حدَّ العهدِ الخارجيّ (‏بقيّةُ `LIVE-68`، `WL-663/T1`): محوُ ملفّاتِ الإيقافِ الثلاثةِ لا يُقرأُ `running` بعدَ اليوم**
 
 - **المنفِّذ:** Perplexity Computer (‏Claude Opus 5.5) بتفويضِ المالكِ الشامل. **لا مراجعةَ مستقلّة.**

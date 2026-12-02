@@ -172,7 +172,19 @@ export class AgentRegistry {
       certificate: JSON.parse(JSON.stringify(certificate)),
       state: AgentState.ACTIVE,
     });
-    this.log.append('agent.registered', owner, { id, role, capabilities });
+    // **WL-665 (‏`LIVE-26`):** القيدُ المختومُ هو مخزنُ الهويّةِ الدائم — يحملُ كلَّ ما
+    // يُعيدُ بناءَ السجلِّ بعدَ إعادةِ التشغيلِ (‏الاسمُ والمالكُ والنوعُ والشهادةُ
+    // العامّةُ)، فلا كاتبَ ثانٍ في الجذرِ ولا ملفَّ حالةٍ خارجَ البصمة. الشهادةُ بلا
+    // مفتاحٍ خاصٍّ (‏المفتاحُ في التوكن)، والجسمُ مختومٌ بـ AEAD في الإنتاج.
+    this.log.append('agent.registered', owner, {
+      id,
+      role,
+      capabilities,
+      name,
+      owner,
+      kind,
+      certificate: JSON.parse(JSON.stringify(certificate)),
+    });
     // `WL-303`: على السجلِّ المختومِ يُنتظَرُ ختمُ القيدِ قبلَ إعلانِ الوكيل.
     const sealed = /** @type {{ flush?: () => Promise<void> }} */ (this.log);
     if (typeof sealed.flush === 'function') await sealed.flush();
@@ -220,7 +232,48 @@ export class AgentRegistry {
       this.grants.revokeAllFor(id, reason ?? `agent ${state}`);
     }
     this.log.append(`agent.${state}`, 'crown', { id, reason });
+    // **WL-665 (‏`LIVE-26`):** الانتقالُ يُعلَنُ بعدَ ختمِ قيدِه لا قبلَه — فحجرٌ أُعلِنَ
+    // ثمّ ماتَت العمليّةُ قبلَ الختمِ لا يُستعادُ بعدَها وكيلاً نشطاً.
+    const sealed = /** @type {{ flush?: () => Promise<void> }} */ (this.log);
+    if (typeof sealed.flush === 'function') await sealed.flush();
     return toAgent(updated);
+  }
+
+  /**
+   * يُعيدُ بناءَ السجلِّ من شاهدٍ مختومٍ (‏`agentsFromSealedLog`) عندَ الإقلاع — **WL-665**
+   * (‏`LIVE-26`). لا يَكتبُ قيداً ولا يُصدِرُ شهادة: الوكلاءُ وحالاتُهم كانوا في السجلِّ
+   * المختومِ، والإعادةُ تقرأُهم فقط. ويُرفَضُ على مستودعٍ غيرِ فارغٍ: إعادةٌ فوقَ حالةٍ
+   * قائمةٍ تخلطُ مصدرَينِ للحقيقة.
+   *
+   * @param {ReadonlyArray<{ id: string, name: string, role: string, owner: string, kind: AgentKindValue, capabilities: string[], certificate: object, state: AgentStateValue, reason: string | null }>} witnessed
+   * @returns {Promise<number>} عددُ الوكلاءِ المُعادين
+   */
+  async restore(witnessed) {
+    if ((await this.repository.count()) !== 0) throw new Error('AGENT_REGISTRY_RESTORE_NOT_EMPTY');
+    for (const agent of witnessed) {
+      if (!Object.values(AgentState).includes(agent.state)) {
+        throw new Error('INVALID_AGENT_STATE');
+      }
+      const row = await this.repository.insert({
+        id: agent.id,
+        name: agent.name,
+        role: agent.role,
+        owner: agent.owner,
+        kind: agent.kind,
+        capabilities: [...agent.capabilities],
+        certificate: JSON.parse(JSON.stringify(agent.certificate)),
+        state: AgentState.ACTIVE,
+      });
+      if (agent.state !== AgentState.ACTIVE) {
+        const punitive = PUNITIVE.has(agent.state);
+        await this.repository.update(agent.id, /** @type {number} */ (row['version']), {
+          state: agent.state,
+          stateReason: punitive ? agent.reason : null,
+          stateChangedAt: new Date(),
+        });
+      }
+    }
+    return witnessed.length;
   }
 
   /**
