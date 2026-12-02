@@ -779,6 +779,76 @@ test(
   },
 );
 
+test(
+  'WL-660: تغييرٌ بنيويٌّ مُلتزَمٌ بينَ حسابِ البصمةِ وانتهاءِ `pg_dump` ⇒ BACKUP_STRUCTURE_CHANGED، لا بيانَ ولا أرشيف',
+  { skip: skipWithoutDatabase, timeout: PER_TEST_TIMEOUT_MS },
+  async () => {
+    // نصوصُ `pg_get_*def` تقرأُ ذاكرةَ الفهرس (‏آخرَ ملتزَم) لا اللقطة؛ فبصمةُ البنيةِ ليست لقطةَ `pg_dump`
+    // نفسَها. المُغلِّفُ يلتزمُ تعليقاً على `state.events` (‏فئةُ `comments`) قبلَ أن يُنادي الأداةَ الحقيقيّة —
+    // شبّاكٌ مضمونٌ لا توقيت. بلا إعادةِ القراءةِ بعدَ النسخ كانت نسخةٌ تُكتَبُ ويُرفَضُ كلُّ استعادةٍ لها لاحقاً.
+    const { resolvePgTool } = await import('../../scripts/lib/pg-tools.mjs');
+    const realDump = resolvePgTool('pg_dump');
+    const source = await createIsolatedDatabase('structchgsrc');
+    const dir = registerTmpRoot(fs.mkdtempSync(path.join(os.tmpdir(), 'backup-structchg-')));
+    const dump = path.join(dir, 'state.dump');
+    const sourceUrl = databaseUrlFor(source.name);
+    const ddl = path.join(dir, 'ddl-during-dump.mjs');
+    fs.writeFileSync(
+      ddl,
+      [
+        "import { createRequire } from 'node:module';",
+        `const require = createRequire(${JSON.stringify(path.join(ROOT, 'package.json'))});`,
+        "const pg = require('pg');",
+        `const client = new pg.Client({ connectionString: ${JSON.stringify(sourceUrl)} });`,
+        'await client.connect();',
+        "await client.query(`COMMENT ON TABLE state.events IS 'wl-660 during dump'`);",
+        'await client.end();',
+        '',
+      ].join('\n'),
+    );
+    const wrapper = path.join(dir, 'pg_dump');
+    fs.writeFileSync(
+      wrapper,
+      [
+        '#!/bin/sh',
+        'if [ "$1" != "--version" ]; then',
+        `  ${JSON.stringify(process.execPath)} ${JSON.stringify(ddl)} || exit 97`,
+        'fi',
+        `exec ${JSON.stringify(realDump)} "$@"`,
+        '',
+      ].join('\n'),
+      { mode: 0o700 },
+    );
+    try {
+      await up(source.pool);
+      await seedEveryTable(source.pool);
+      const backup = await runNode([BACKUP_SCRIPT, 'create', dump], sourceUrl, {
+        PG_DUMP: wrapper,
+      });
+      assert.equal(backup.code, 1, backup.stdout);
+      assert.match(backup.stderr, /\[BACKUP_STRUCTURE_CHANGED\].*comments/su);
+      assert.doesNotMatch(backup.stdout, /\[BACKUP_CREATED\]/);
+      // التغييرُ وقعَ فعلاً — الشبّاكُ قِيسَ.
+      const c = await source.pool.query(
+        "SELECT obj_description('state.events'::regclass, 'pg_class') AS d",
+      );
+      assert.equal(
+        c.rows[0]?.['d'],
+        'wl-660 during dump',
+        'المُغلِّفُ لم يُغيّرْ — الشبّاكُ لم يُقَس',
+      );
+      assert.equal(fs.existsSync(dump), false, 'أرشيفٌ بلا بيانٍ بقيَ على القرص');
+      assert.equal(fs.existsSync(`${dump}.manifest.json`), false);
+      // وبلا تغييرٍ متزامنٍ ينجحُ النسخُ نفسُه (‏التعليقُ الآنَ جزءٌ من البنيةِ في الحسابَين).
+      const again = await runNode([BACKUP_SCRIPT, 'create', dump], sourceUrl);
+      assert.equal(again.code, 0, again.stderr);
+      assert.match(again.stdout, /\[BACKUP_CREATED\]/);
+    } finally {
+      await source.drop();
+    }
+  },
+);
+
 // ‏`WL-590`: تمرينُ طفراتٍ على `scripts/restore.mjs` نجت فيه 16 طفرةً من 17 —
 // المسارُ السعيدُ وحده كان مُختبَراً. ما يلي يُسقِطُ كلَّ واحدةٍ باسمِها، وأوّلُها عيبٌ
 // فعليّ: `--force` كان يمحو `state` قبلَ فحصِ إصدارِ `pg_restore`.
@@ -2877,17 +2947,99 @@ test(
         resealDigest(m.contentDigest);
       });
       const before = await targetImage(t2.pool);
-      const r2 = await runNode([RESTORE_SCRIPT, dump2, '--database', t2.name], sourceUrl);
+      const { wrapper, argsLog } = await restoreWrapper(dir, {});
+      const r2 = await runNode([RESTORE_SCRIPT, dump2, '--database', t2.name], sourceUrl, {
+        PG_RESTORE: wrapper,
+      });
       assert.equal(r2.code, 1, r2.stdout);
-      assert.doesNotMatch(r2.stdout, /RESTORE_OK/);
-      assert.match(
-        r2.stderr,
-        /\[RESTORE_CONTENT_MISMATCH\].*structure: الإصدارُ الرئيسيُّ للخادم/u,
-      );
+      assert.doesNotMatch(r2.stdout, /RESTORE_OK|CONTENT_VERIFIED|RESTORE_STRUCTURE_UNVERIFIED/);
+      // ‏`WL-660`: رفضٌ مُسمّى **قبلَ اللمس** يذكرُ الإذنَ الصريح — لا `RESTORE_CONTENT_MISMATCH` بعدَ تحميلِ الأرشيف.
+      assert.match(r2.stderr, /\[RESTORE_CROSS_MAJOR_STRUCTURE\].*--allow-cross-major-structure/su);
+      assert.doesNotMatch(r2.stderr, /RESTORE_CONTENT_MISMATCH/);
+      assert.equal(fs.existsSync(argsLog), false, 'pg_restore نُوديَ — الرفضُ لم يكنْ قبلَ اللمس');
       assert.equal(await targetImage(t2.pool), before);
     } finally {
       await t2.drop();
       await t1.drop();
+      await source.drop();
+    }
+  },
+);
+
+test(
+  'WL-660: --allow-cross-major-structure يستعيدُ بنيةً من إصدارٍ رئيسيٍّ آخر بتحقّقِ البياناتِ وحدَها ويُعلنُ [RESTORE_STRUCTURE_UNVERIFIED] لا [RESTORE_OK]، ولا يُسكِتُ بياناتٍ مخالفة',
+  { skip: skipWithoutDatabase, timeout: PER_TEST_TIMEOUT_MS },
+  async () => {
+    const { source, sourceUrl, dump } = await seededBackup('xmajor');
+    const ok = await createIsolatedDatabase('xmajorokdst');
+    const bad = await createIsolatedDatabase('xmajorbaddst');
+    const dir = registerTmpRoot(fs.mkdtempSync(path.join(os.tmpdir(), 'backup-xmajor-')));
+    const dumpBad = path.join(dir, 'state.dump');
+    fs.copyFileSync(dump, dumpBad);
+    fs.copyFileSync(`${dump}.manifest.json`, `${dumpBad}.manifest.json`);
+    try {
+      editManifest(dump, (m) => {
+        m.contentDigest.structure.serverMajor -= 1;
+        resealDigest(m.contentDigest);
+      });
+      const allowed = await runNode(
+        [RESTORE_SCRIPT, dump, '--database', ok.name, '--allow-cross-major-structure'],
+        sourceUrl,
+      );
+      assert.equal(allowed.code, 0, allowed.stderr);
+      assert.match(allowed.stdout, /\[RESTORE_STRUCTURE_UNVERIFIED\]/);
+      assert.match(allowed.stdout, /\[CONTENT_DATA_VERIFIED\]/);
+      assert.doesNotMatch(allowed.stdout, /RESTORE_OK|\[CONTENT_VERIFIED\]/);
+      // البياناتُ استُعيدت فعلاً: الأعدادُ كما في البيان.
+      const manifest = JSON.parse(fs.readFileSync(`${dump}.manifest.json`, 'utf8'));
+      const agents = await ok.pool.query('SELECT count(*)::int AS n FROM agents');
+      assert.equal(agents.rows[0].n, manifest.rowCounts.agents);
+      // الإذنُ يخصُّ البنيةَ وحدَها: جدولٌ مخالفٌ يُرفَضُ معه، والهدفُ كما كان.
+      editManifest(dumpBad, (m) => {
+        m.contentDigest.structure.serverMajor -= 1;
+        m.contentDigest.tables.agents.sha256 = '0'.repeat(64);
+        resealDigest(m.contentDigest);
+      });
+      const before = await targetImage(bad.pool);
+      const rejected = await runNode(
+        [RESTORE_SCRIPT, dumpBad, '--database', bad.name, '--allow-cross-major-structure'],
+        sourceUrl,
+      );
+      assert.equal(rejected.code, 1, rejected.stdout);
+      assert.doesNotMatch(
+        rejected.stdout,
+        /RESTORE_OK|RESTORE_STRUCTURE_UNVERIFIED|CONTENT_DATA_VERIFIED/,
+      );
+      assert.match(rejected.stderr, /\[RESTORE_CONTENT_MISMATCH\].*table agents: sha256/);
+      assert.equal(await targetImage(bad.pool), before);
+      // والإذنُ لا يُسقِطُ البنيةَ على الإصدارِ نفسِه: كائنٌ بنيويٌّ مخالفٌ يُرفَضُ معه.
+      const dumpSame = path.join(dir, 'same.dump');
+      fs.copyFileSync(dump, dumpSame);
+      fs.copyFileSync(`${dump}.manifest.json`, `${dumpSame}.manifest.json`);
+      editManifest(dumpSame, (m) => {
+        m.contentDigest.structure.serverMajor += 1;
+        const objects = m.contentDigest.structure.categories.columns.objects;
+        const first = Object.keys(objects)[0];
+        assert.ok(first !== undefined);
+        objects[first] = '0'.repeat(64);
+        m.contentDigest.structure.categories.columns.sha256 = crypto
+          .createHash('sha256')
+          .update(canonicalJson(objects), 'utf8')
+          .digest('hex');
+        resealDigest(m.contentDigest);
+      });
+      const beforeSame = await targetImage(bad.pool);
+      const sameMajor = await runNode(
+        [RESTORE_SCRIPT, dumpSame, '--database', bad.name, '--allow-cross-major-structure'],
+        sourceUrl,
+      );
+      assert.equal(sameMajor.code, 1, sameMajor.stdout);
+      assert.doesNotMatch(sameMajor.stdout, /RESTORE_OK|RESTORE_STRUCTURE_UNVERIFIED/);
+      assert.match(sameMajor.stderr, /\[RESTORE_CONTENT_MISMATCH\].*structure columns .*: مختلف/su);
+      assert.equal(await targetImage(bad.pool), beforeSame);
+    } finally {
+      await bad.drop();
+      await ok.drop();
       await source.drop();
     }
   },

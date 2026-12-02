@@ -81,6 +81,7 @@ export const RESTORE_ERRORS = Object.freeze({
   TARGET_BUSY: 'RESTORE_TARGET_BUSY',
   TARGET_LOCK_LOST: 'RESTORE_TARGET_LOCK_LOST',
   ADMIN_UNREACHABLE: 'RESTORE_ADMIN_UNREACHABLE',
+  CROSS_MAJOR_STRUCTURE: 'RESTORE_CROSS_MAJOR_STRUCTURE',
 });
 
 /**
@@ -245,9 +246,12 @@ export function insertAfterPreamble(statement) {
  * نتيجةُ التحقّقِ من المحتوى (‏`WL-606`). `VERIFIED`: بصمةُ المستعادِ طابقت بصمةَ لقطةِ النسخِ ضمنَ
  * نطاقِها المعلَن. `NO_DIGEST`: نسخةٌ قديمةٌ بلا بصمة، استُعيدت بـ`--allow-unverified` الصريح — **لا
  * دليلَ محتوى**، والمطبوعُ `[RESTORE_UNVERIFIED]` لا `[RESTORE_OK]`. والفشلُ ليسَ حالةً هنا بل خطأٌ مسمّى.
+ * ‏`DATA_ONLY` (‏`WL-660`): بنيةٌ من إصدارٍ رئيسيٍّ آخرَ بـ`--allow-cross-major-structure` الصريح — الجداولُ
+ * والمتسلسلاتُ والدفترُ طابقت والبنيةُ **لم يُتحقَّقْ منها**، والمطبوعُ `[RESTORE_STRUCTURE_UNVERIFIED]` لا `[RESTORE_OK]`.
  */
 export const CONTENT_VERIFICATION = Object.freeze({
   VERIFIED: 'VERIFIED',
+  DATA_ONLY: 'DATA_ONLY',
   NO_DIGEST: 'NO_DIGEST',
 });
 
@@ -271,7 +275,21 @@ export class RestoreError extends Error {
  * @property {string} database
  * @property {boolean} force
  * @property {boolean} [allowUnverified] يقبلُ نسخةً بلا بصمةِ محتوى؛ النتيجةُ `NO_DIGEST` لا `VERIFIED`.
+ * @property {boolean} [allowCrossMajorStructure] `WL-660`: يقبلُ بنيةً من إصدارٍ رئيسيٍّ آخر؛ النتيجةُ `DATA_ONLY` لا `VERIFIED`.
  */
+
+/**
+ * ‏`WL-660`: خطأُ البنيةِ عبرَ إصدارٍ رئيسيٍّ — مُسمّى، ويذكرُ الإذنَ الصريحَ ونتيجتَه.
+ * @param {number} sourceMajor
+ * @param {number | undefined} targetMajor
+ * @returns {RestoreError}
+ */
+function crossMajorError(sourceMajor, targetMajor) {
+  return new RestoreError(
+    RESTORE_ERRORS.CROSS_MAJOR_STRUCTURE,
+    `البنيةُ في النسخةِ من الإصدارِ الرئيسيِّ ${sourceMajor} والهدفُ ${String(targetMajor)}: لا يمكنُ التحقّقُ منها (‏نصوصُ pg_get_*def تتبعُ الإصدار). لا COMMIT: الهدفُ كما كان. للترقيةِ صرّحْ بـ--allow-cross-major-structure فتُتحقَّقُ البياناتُ وحدَها وتُعلَنُ [RESTORE_STRUCTURE_UNVERIFIED] لا [RESTORE_OK].`,
+  );
+}
 
 /**
  * قاعدة تسمية ضيقة لأن اسم القاعدة معرّف SQL لا يمكن تعليمه كقيمة. بعدها يبقى
@@ -293,18 +311,20 @@ function parseArguments(argv) {
   const database = databaseFlag === -1 ? undefined : argv[databaseFlag + 1];
   const force = argv.includes('--force');
   const allowUnverified = argv.includes('--allow-unverified');
+  const allowCrossMajorStructure = argv.includes('--allow-cross-major-structure');
   const unsupported = argv.filter(
     (value, index) =>
       index > 0 &&
       value !== '--database' &&
       value !== '--force' &&
       value !== '--allow-unverified' &&
+      value !== '--allow-cross-major-structure' &&
       index !== databaseFlag + 1,
   );
   if (dump === undefined || database === undefined || unsupported.length > 0) {
     throw new RestoreError(
       RESTORE_ERRORS.ARGUMENT,
-      'الاستخدام: restore.mjs <ملف.dump> --database <قاعدة_الهدف> [--force] [--allow-unverified].',
+      'الاستخدام: restore.mjs <ملف.dump> --database <قاعدة_الهدف> [--force] [--allow-unverified] [--allow-cross-major-structure].',
     );
   }
   if (!/^[A-Za-z_][A-Za-z0-9_]{0,62}$/.test(database)) {
@@ -313,7 +333,13 @@ function parseArguments(argv) {
       'اسم قاعدة الهدف يجب أن يبدأ بحرف أو شرطة سفلية وأن يحوي حروفاً وأرقاماً وشرطة سفلية فقط.',
     );
   }
-  return { dumpPath: path.resolve(dump), database, force, allowUnverified };
+  return {
+    dumpPath: path.resolve(dump),
+    database,
+    force,
+    allowUnverified,
+    allowCrossMajorStructure,
+  };
 }
 
 /**
@@ -648,7 +674,7 @@ export async function resolveVerifiedRestoreTool(dumpServerVersion) {
  * @typedef {object} RestoreOutcome
  * @property {number} durationMs
  * @property {boolean} created
- * @property {'VERIFIED' | 'NO_DIGEST'} contentVerification
+ * @property {'VERIFIED' | 'DATA_ONLY' | 'NO_DIGEST'} contentVerification
  * @property {number} contentVerifyMs
  * @property {import('./backup.mjs').BackupManifest} manifest البيانُ الذي تحقّقت الاستعادةُ منه (‏`WL-614`).
  */
@@ -889,6 +915,17 @@ async function restoreVerifiedArchive(options, url, verified) {
   /** @type {NodeJS.Timeout | undefined} */
   let heartbeat;
   try {
+    // ‏`WL-660`: بنيةٌ من إصدارٍ رئيسيٍّ آخرَ تُرفَضُ **قبلَ اللمس** (‏كانَ الرفضُ بعدَ تحميلِ الأرشيفِ كلِّه)، أو تُقبَلُ
+    // بإذنٍ صريحٍ فتُتحقَّقُ البياناتُ وحدَها — مسارُ الترقيةِ المعتادُ بالنسخِ والاستعادة لا يُغلَقُ ولا يُعلَنُ تحقّقاً كاملاً.
+    const sourceMajor = manifest.contentDigest?.structure?.serverMajor;
+    if (sourceMajor !== undefined && options.allowCrossMajorStructure !== true) {
+      const num = Number(
+        (await admin.query(`SELECT pg_catalog.current_setting('server_version_num') AS v`))
+          .rows[0]?.['v'],
+      );
+      const targetMajor = Math.floor(num / 10000);
+      if (targetMajor !== sourceMajor) throw crossMajorError(sourceMajor, targetMajor);
+    }
     await lockTarget(admin, options.database);
     // ‏`WL-654`: حدٌّ عندَ الخادمِ لعميلٍ غائب (‏انظرْ `ADMIN_IDLE_TIMEOUT_MS`) — النبضةُ قبلَ الضبط، ونبضةٌ واحدةٌ معلّقةٌ على الأكثر.
     /** @type {Promise<unknown> | null} */
@@ -1129,7 +1166,7 @@ async function restoreInOneTransaction(options, targetUrl, verified, tools) {
   /** @type {string | null} */
   let backendPid = null;
   const started = process.hrtime.bigint();
-  /** @type {'VERIFIED' | 'NO_DIGEST'} */
+  /** @type {'VERIFIED' | 'DATA_ONLY' | 'NO_DIGEST'} */
   let contentVerification = CONTENT_VERIFICATION.NO_DIGEST;
   let contentVerifyMs = 0;
   try {
@@ -1335,14 +1372,24 @@ async function restoreInOneTransaction(options, targetUrl, verified, tools) {
         );
       }
       contentVerifyMs = Number((process.hrtime.bigint() - verifyStarted) / 1_000_000n);
-      const differences = contentDigestDifferences(manifest.contentDigest, actual);
+      // ‏`WL-660`: داخلَ المعاملةِ أيضاً (‏الفحصُ قبلَ اللمسِ على وصلةِ الإدارة، وهذه وصلةُ الهدف).
+      const sourceMajor = manifest.contentDigest.structure?.serverMajor;
+      const crossMajor = sourceMajor !== undefined && sourceMajor !== actual.structure?.serverMajor;
+      if (crossMajor && options.allowCrossMajorStructure !== true) {
+        throw crossMajorError(sourceMajor, actual.structure?.serverMajor);
+      }
+      const differences = contentDigestDifferences(manifest.contentDigest, actual, {
+        skipStructure: crossMajor,
+      });
       if (differences.length > 0) {
         throw new RestoreError(
           RESTORE_ERRORS.CONTENT_MISMATCH,
           `محتوى المستعادِ لا يطابقُ بصمةَ النسخة: ${differences.join('؛ ')} — لا [RESTORE_OK]. لا COMMIT: الهدفُ كما كان.`,
         );
       }
-      contentVerification = CONTENT_VERIFICATION.VERIFIED;
+      contentVerification = crossMajor
+        ? CONTENT_VERIFICATION.DATA_ONLY
+        : CONTENT_VERIFICATION.VERIFIED;
     }
     const actualCounts = await readRowCounts(session, manifest.ledgerStagingTable);
     if (!sameCounts(manifest.rowCounts, actualCounts)) {
@@ -1452,7 +1499,14 @@ export async function main(argv, databaseUrl) {
       `استُعيدت النسخة [RESTORE_OK] إلى قاعدة ${options.database}${outcome.created ? ' (أُنشئت)' : ''}.`,
     );
     console.log(
-      `تحقّقُ المحتوى [CONTENT_VERIFIED]: البصمةُ ${manifest.contentDigest?.sha256} طابقت (‏${outcome.contentVerifyMs} مللي ثانية).`,
+      `تحقّقُ المحتوى [CONTENT_VERIFIED]: البصمةُ ${manifest.contentDigest?.sha256} (‏الإصدار ${manifest.contentDigest?.version}${manifest.contentDigest?.structure === undefined ? '، البنيةُ خارجَ النطاق' : '، مع البنية'}) طابقت (‏${outcome.contentVerifyMs} مللي ثانية).`,
+    );
+  } else if (outcome.contentVerification === CONTENT_VERIFICATION.DATA_ONLY) {
+    console.log(
+      `استُعيدت النسخة [RESTORE_STRUCTURE_UNVERIFIED] إلى قاعدة ${options.database}${outcome.created ? ' (أُنشئت)' : ''} — بإذنِ --allow-cross-major-structure.`,
+    );
+    console.log(
+      `تحقّقُ المحتوى [CONTENT_DATA_VERIFIED]: الجداولُ والمتسلسلاتُ والدفترُ طابقت بصمةَ ${manifest.contentDigest?.sha256}؛ البنيةُ من الإصدارِ الرئيسيِّ ${manifest.contentDigest?.structure?.serverMajor} لم يُتحقَّقْ منها (‏${outcome.contentVerifyMs} مللي ثانية).`,
     );
   } else {
     console.log(
