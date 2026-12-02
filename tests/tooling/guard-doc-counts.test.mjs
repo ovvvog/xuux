@@ -1271,7 +1271,7 @@ function matrixRow(tmp, rowRe) {
   return line;
 }
 
-test('R12 — المصفوفةُ الحاضرةُ تطابقُ الصفوفَ المفتوحةَ (‏69: بعدَ إغلاقِ DOC-23 وDOC-24 وLIVE-62 وLIVE-63، ودخولِ LIVE-77 في WL-585، وخروجِ LIVE-45 في WL-586، وخروجِ LIVE-77 في WL-587، ودخولِ LIVE-78 في WL-597، ثمّ 72: دخولِ LIVE-78/CONTENT-INTEGRITY في WL-603 وLIVE-39/PHYSICAL في WL-605 وLIVE-78/DIGEST-COVERAGE في WL-606، ثمّ 74: دخولِ LIVE-78/ARCHIVE-TOCTOU وLIVE-78/VERIFY-ORDER في WL-614، ثمّ 76: دخولِ LIVE-78/VERIFY-CLI-TOCTOU وLIVE-78/LEDGER-COMMIT-UNKNOWN من مراجعتِه، ثمّ 74: خروجِ LIVE-78/ARCHIVE-TOCTOU وLIVE-78/VERIFY-ORDER بحكمِ المراجعةِ المستقلّةِ في WL-615، ثمّ 72: خروجِ LIVE-78/VERIFY-CLI-TOCTOU وLIVE-78/LEDGER-COMMIT-UNKNOWN بحكمِ المراجعةِ المستقلّةِ في WL-616، ثمّ 73: دخولِ LIVE-75/C1-RACE في WL-617، ثمّ 75: دخولِ LIVE-75/RLS-INITPLAN وDOC-32 في WL-618، ثمّ 76: دخولِ LIVE-75/RLS-SILENT-SKIP في WL-620، وفي WL-621 خروجِ LIVE-75/C1-RACE ودخولِ DOC-33، ثمّ 75: خروجِ DOC-26 بإغلاقِه في WL-647) ويمرُّ الحاجز', () => {
+test('R12 — المصفوفةُ الحاضرةُ تطابقُ الصفوفَ المفتوحةَ (‏69: بعدَ إغلاقِ DOC-23 وDOC-24 وLIVE-62 وLIVE-63، ودخولِ LIVE-77 في WL-585، وخروجِ LIVE-45 في WL-586، وخروجِ LIVE-77 في WL-587، ودخولِ LIVE-78 في WL-597، ثمّ 72: دخولِ LIVE-78/CONTENT-INTEGRITY في WL-603 وLIVE-39/PHYSICAL في WL-605 وLIVE-78/DIGEST-COVERAGE في WL-606، ثمّ 74: دخولِ LIVE-78/ARCHIVE-TOCTOU وLIVE-78/VERIFY-ORDER في WL-614، ثمّ 76: دخولِ LIVE-78/VERIFY-CLI-TOCTOU وLIVE-78/LEDGER-COMMIT-UNKNOWN من مراجعتِه، ثمّ 74: خروجِ LIVE-78/ARCHIVE-TOCTOU وLIVE-78/VERIFY-ORDER بحكمِ المراجعةِ المستقلّةِ في WL-615، ثمّ 72: خروجِ LIVE-78/VERIFY-CLI-TOCTOU وLIVE-78/LEDGER-COMMIT-UNKNOWN بحكمِ المراجعةِ المستقلّةِ في WL-616، ثمّ 73: دخولِ LIVE-75/C1-RACE في WL-617، ثمّ 75: دخولِ LIVE-75/RLS-INITPLAN وDOC-32 في WL-618، ثمّ 76: دخولِ LIVE-75/RLS-SILENT-SKIP في WL-620، وفي WL-621 خروجِ LIVE-75/C1-RACE ودخولِ DOC-33، ثمّ 75: خروجِ DOC-26 بإغلاقِه في WL-647، ثمّ 72: خروجِ DOC-21 وLIVE-54 وOPS-1/R7-COST بإغلاقِها في WL-657) ويمرُّ الحاجز', () => {
   const tmp = cloneRepo();
   try {
     const { code, stderr } = runGuardWithOutput(tmp);
@@ -1279,7 +1279,7 @@ test('R12 — المصفوفةُ الحاضرةُ تطابقُ الصفوفَ ا
     const text = readFileSync(path.join(tmp, REG), 'utf8');
     const sec = text.slice(text.indexOf('## 8 — '));
     const ids = sec.split('\n').filter((l) => /^\| `[A-Z]/u.test(l));
-    assert.equal(ids.length, 75);
+    assert.equal(ids.length, 72);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -1314,10 +1314,10 @@ test('R12 — صفٌّ لدَينٍ مُغلَقٍ (‏`LIVE-44`) في المص�
 test('R12 — إغلاقُ دَينٍ في §4 دونَ إخراجِه من المصفوفةِ يُسقِطُ الحاجز', () => {
   const tmp = cloneRepo();
   try {
-    mutateText(tmp, REG, '| `DOC-21` |', '| ~~`DOC-21`~~ 🟢 |');
+    mutateText(tmp, REG, '| `DOC-20` |', '| ~~`DOC-20`~~ 🟢 |');
     const { code, stderr } = runGuardWithOutput(tmp);
     assert.equal(code, 1, stderr);
-    assert.match(stderr, /R12\/EXTRA: .*`DOC-21`/u);
+    assert.match(stderr, /R12\/EXTRA: .*`DOC-20`/u);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -1352,11 +1352,11 @@ test('R12 — صنفٌ خارجَ A…F يُسقِطُ الحاجز', () => {
 test('R12/COUNT — الحادثةُ: «73 صفّاً» تبقى على جدولٍ تغيّرَ (‏72) فيُسقِطُ الحاجز، وكانَ يمرّ', () => {
   const tmp = cloneRepo();
   try {
-    // ‏`WL-618`: الجدولُ 75 صفّاً، فالحادثةُ نفسُها بفرقِها الأصليّ (‏صفٌّ زائدٌ في النثر)؛ و76 منذُ `WL-620`، و75 منذُ `WL-647` (‏خروجُ `DOC-26`).
-    mutateText(tmp, REG, '**75 صفّاً،', '**76 صفّاً،');
+    // ‏`WL-618`: الجدولُ 75 صفّاً، فالحادثةُ نفسُها بفرقِها الأصليّ (‏صفٌّ زائدٌ في النثر)؛ و76 منذُ `WL-620`، و75 منذُ `WL-647` (‏خروجُ `DOC-26`)، و72 منذُ `WL-657` (‏خروجُ `DOC-21` و`LIVE-54` و`OPS-1/R7-COST`).
+    mutateText(tmp, REG, '**72 صفّاً،', '**73 صفّاً،');
     const { code, stderr } = runGuardWithOutput(tmp);
     assert.equal(code, 1, stderr);
-    assert.match(stderr, /R12\/COUNT: §8 يقولُ 76 صفّاً والجدولُ 75/u);
+    assert.match(stderr, /R12\/COUNT: §8 يقولُ 73 صفّاً والجدولُ 72/u);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -1379,8 +1379,8 @@ test('R12/COUNT — عددُ الصنفِ في سطرِ «العدد:» من ا�
     mutateText(tmp2, REG, row, row.replace(/\| C \|$/u, '| D |'));
     const r2 = runGuardWithOutput(tmp2);
     assert.equal(r2.code, 1, r2.stderr);
-    assert.match(r2.stderr, /R12\/COUNT: §8 يقولُ D = 46 والجدولُ 47/u);
-    assert.match(r2.stderr, /R12\/COUNT: §8 يقولُ C = 27 والجدولُ 26/u);
+    assert.match(r2.stderr, /R12\/COUNT: §8 يقولُ D = 47 والجدولُ 48/u);
+    assert.match(r2.stderr, /R12\/COUNT: §8 يقولُ C = 23 والجدولُ 22/u);
   } finally {
     rmSync(tmp2, { recursive: true, force: true });
   }
@@ -1389,7 +1389,7 @@ test('R12/COUNT — عددُ الصنفِ في سطرِ «العدد:» من ا�
 test('R12/COUNT — غيابُ «**N صفّاً**» أو صنفٍ من سطرِ «العدد:» يُسقِطُ (‏فشلٌ مغلق)، والصنفُ يُعلَنُ ولو صفراً ولا يُحذَف', () => {
   const tmp = cloneRepo();
   try {
-    mutateText(tmp, REG, '**75 صفّاً،', '**صفوفاً،');
+    mutateText(tmp, REG, '**72 صفّاً،', '**صفوفاً،');
     mutateText(tmp, REG, ' · **B = 0**', '');
     const { code, stderr } = runGuardWithOutput(tmp);
     assert.equal(code, 1, stderr);
