@@ -993,7 +993,21 @@ export async function wl606Bench(base, o) {
     fs.mkdirSync(path.join(dir, ver, 'scripts/lib'), { recursive: true });
     fs.symlinkSync(path.join(root, 'node_modules'), path.join(dir, ver, 'node_modules'));
     fs.writeFileSync(path.join(dir, ver, 'package.json'), '{"type":"module"}');
-    for (const f of ['scripts/backup.mjs', 'scripts/restore.mjs', 'scripts/lib/pg-tools.mjs']) {
+    // ‏`WL-653`: `scripts/lib/` كلُّه لا `pg-tools.mjs` وحدَه — `restore.mjs` صارَ يستوردُ `psql-session.mjs` (‏`WL-629`)
+    // فتعطّلَ قياسُ الاستعادةِ بـ`ERR_MODULE_NOT_FOUND` (‏مرصود).
+    const lib =
+      ver === 'old'
+        ? execFileSync('git', ['-C', root, 'ls-tree', '--name-only', `${o.oldRef}:scripts/lib`], {
+            encoding: 'utf8',
+          })
+            .split('\n')
+            .filter((f) => f.endsWith('.mjs'))
+        : fs.readdirSync(path.join(root, 'scripts/lib')).filter((f) => f.endsWith('.mjs'));
+    for (const f of [
+      'scripts/backup.mjs',
+      'scripts/restore.mjs',
+      ...lib.map((x) => `scripts/lib/${x}`),
+    ]) {
       const body =
         ver === 'old'
           ? execFileSync('git', ['-C', root, 'show', `${o.oldRef}:${f}`])
@@ -1018,6 +1032,12 @@ process.exit(code);
   }
   const admin = new pg.Client({ connectionString: base });
   await admin.connect();
+  // ‏`WL-653`: عنوانُ خلفيّةِ الخادمِ `postgres: [<cluster_name>: ]<الدور> <القاعدة> ` — كانَ `18/main` و`state` حرفيّاً، فعلى
+  // عنقودٍ آخرَ (‏`18/iso`) أو دورٍ آخرَ يبقى `serverHwmKb` صفراً بصمت. يُقرآنِ من الخادمِ نفسِه.
+  const title = (
+    await admin.query(`SELECT current_setting('cluster_name') AS c, current_user AS u`)
+  ).rows[0];
+  const backendTitle = `postgres: ${title.c === '' ? '' : `${title.c}: `}${title.u} `;
   const tag = crypto.randomBytes(3).toString('hex');
   const created = /** @type {string[]} */ ([]);
   const url = (/** @type {string} */ db) => {
@@ -1052,8 +1072,7 @@ process.exit(code);
             const cmd = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8');
             const status = fs.readFileSync(`/proc/${pid}/status`, 'utf8');
             const hwm = Number(/VmHWM:\s+(\d+)/.exec(status)?.[1] ?? 0);
-            if (cmd.startsWith(`postgres: 18/main: state ${db} `))
-              serverHwmKb = Math.max(serverHwmKb, hwm);
+            if (cmd.startsWith(`${backendTitle}${db} `)) serverHwmKb = Math.max(serverHwmKb, hwm);
             if (/pg_dump|pg_restore/.test(cmd)) childRssKb = Math.max(childRssKb, hwm);
           } catch {
             // عمليّةٌ انتهت بينَ القراءتين.

@@ -283,6 +283,11 @@ describe(
       let n = 0;
       /** @type {unknown} */
       let stopReason = null;
+      /** @type {(x: unknown) => void} */
+      let stopped = () => undefined;
+      const onStopCalled = new Promise((resolve) => {
+        stopped = resolve;
+      });
       h.root.startLeaseKeeper(
         ra,
         {
@@ -290,12 +295,35 @@ describe(
             if (++n > 1) throw Object.assign(new Error('local guard'), { code: 'LOCAL_HALT' });
           },
         },
-        { intervalMs: 300, onStop: (x) => (stopReason = x) },
+        {
+          intervalMs: 300,
+          onStop: (x) => {
+            stopReason = x;
+            stopped(x);
+          },
+        },
       );
       const reaper = startLapseReaper(h.sovereign, { ceilingMs: 60_000 });
       try {
-        await sleep(800);
-        assert.equal(/** @type {any} */ (stopReason)?.code, 'LOCAL_HALT', 'الحافظُ توقّفَ بالحارس');
+        // ‏`WL-653`: انتظارٌ حتميٌّ لـ`onStop` لا `sleep(800)` ثابت (‏رسبَ 1/6 تحتَ حملِ قرص: النداءُ الثاني للحارسِ لم يأتِ
+        // خلالَ 800 ms). الحدُّ الأقصى أقلُّ من نافذةِ الإيجار: حافظٌ لم يتوقّفْ قبلَها عيبٌ لا بطء.
+        const t0 = Date.now();
+        /** @type {NodeJS.Timeout | undefined} */
+        let cap;
+        await Promise.race([
+          onStopCalled,
+          new Promise((resolve) => {
+            cap = setTimeout(resolve, WINDOW_S * 1000);
+          }),
+        ]);
+        clearTimeout(cap);
+        assert.equal(
+          /** @type {any} */ (stopReason)?.code,
+          'LOCAL_HALT',
+          `الحافظُ توقّفَ بالحارس (‏بعدَ ${Date.now() - t0} ms؛ نداءاتُ الحارس ${n}؛ السبب ${JSON.stringify(
+            /** @type {any} */ (stopReason)?.code ?? stopReason,
+          )})`,
+        );
         const exp = await expiresAt(ra);
         assert.equal(await untilGone(ra, WINDOW_S * 1000 + 3000), true);
         const w = await windowMs(ra, exp);

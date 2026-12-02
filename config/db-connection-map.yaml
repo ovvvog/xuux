@@ -233,6 +233,22 @@ sites:
     role: كالسابق
     fence: LAB_ONLY
     why: كالسابق.
+  - file: scripts/bench/restore-step-durations.mjs
+    kind: pg.Pool
+    count: 1
+    purpose: >-
+      قياسُ أطولِ عبارةٍ مفردةٍ في `restore` (‏WL-654، LIVE-78): مجمّعٌ على قاعدةِ المصدرِ لملئها بالجدولِ الكبير
+    role: superuser من DATABASE_URL على عنقودِ قياس
+    fence: LAB_ONLY
+    why: أداةُ قياسٍ تُشغَّلُ يدوياً، لا تُستدعى من `npm test` ولا من مسارٍ إنتاجيّ؛ لا تلمسُ إلا قواعدَ قياسِها.
+  - file: scripts/bench/restore-step-durations.mjs
+    kind: pg.Client
+    count: 1
+    purpose: >-
+      وصلةُ إدارةٍ تُنشئُ قاعدتَي المصدرِ والهدفِ وتحذفُهما
+    role: كالسابق
+    fence: LAB_ONLY
+    why: كالسابق.
   - file: scripts/fence-lab.mjs
     kind: pg.Pool
     count: 1

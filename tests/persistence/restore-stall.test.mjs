@@ -288,15 +288,21 @@ test(
       assert.ok(fired, `الانقسامُ لم يقع:\n${r.stdout}\n${r.stderr}`);
       assertBoundedFailure(r);
       assert.match(r.stderr, /psql لم يقرأْ مدخلَه \d+ ms \(‏حدُّ الخطوة 8000 ms\)/u, r.stderr);
-      // ‏الخادمُ يرى الانقطاعَ حينَ يُهدَمُ الوسيط (‏مقابسُه وحدَها حيّة) — ثمّ لا جلسةَ ولا قفلَ والهدفُ كما كان.
+      // ‏`WL-654` (‏مراجعةُ #662، 1): **الوسيطُ ما يزالُ حيّاً يبتلع** — كانَ الاختبارُ يُغلِقُه ثمّ ينتظرُ التحرير، فلم يُثبِتْ
+      // تنظيفاً مستقلّاً؛ وقيسَ بلا إغلاقِه: خلفيّةُ psql «idle in transaction» وقفلُ الإدارةِ ممسوكانِ 25 ث بعدَ خروجِ الأداة.
+      // الآنَ حدودُ الخادمِ (‏خمولُ الضخِّ بعدَ مقدّمةِ `pg_restore`، و`idle_session_timeout` بنبضةٍ لوصلةِ الإدارة) تُحرِّرُهما
+      // والمقابسُ إلى الوسيطِ سليمة. المهلةُ = حدُّ الخمول (‏3 ث) مرّتين + هامش، لا أطول.
+      const freed = await until(async () => {
+        const s = await serverState(target.name);
+        return s.restoreSessions === 0 && s.lockHolders === 0;
+      }, 10_000);
+      assert.ok(
+        freed,
+        `الوسيطُ حيٌّ والخادمُ لم يُحرِّرْ: ${JSON.stringify(await serverState(target.name))}`,
+      );
+      assert.equal(await l78TargetImage(target.pool), before, 'الهدفُ تغيّرَ بلا COMMIT');
       await proxy.close();
       proxyOpen = false;
-      assert.ok(
-        await until(async () => (await serverState(target.name)).restoreSessions === 0, 15_000),
-        'جلسةُ الاستعادةِ ما زالت حيّة',
-      );
-      assert.equal((await serverState(target.name)).lockHolders, 0);
-      assert.equal(await l78TargetImage(target.pool), before, 'الهدفُ تغيّرَ بلا COMMIT');
     } finally {
       if (proxyOpen) await proxy.close();
       await target.drop();
