@@ -34,6 +34,7 @@ import { createTestEncryptor } from '../helpers/encryption.mjs';
 import {
   CONTENT_DIGEST_FORMAT,
   CONTENT_DIGEST_VERSION,
+  digestScope,
   DIGEST_SETTINGS,
   canonicalJson,
   computeContentDigest,
@@ -2770,10 +2771,46 @@ for (const [
   [
     'إصدارٌ أحدثُ غيرُ مدعوم',
     (m) => {
-      m.contentDigest.version = 2;
+      // ‏`WL-659`: الإصدارُ 2 صارَ الحاليّ، فالأحدثُ غيرُ المدعومِ 3.
+      m.contentDigest.version = 3;
       resealDigest(m.contentDigest);
     },
     'BACKUP_DIGEST_UNSUPPORTED',
+  ],
+  [
+    'الإصدارُ 2 بلا بنية',
+    (m) => {
+      delete m.contentDigest.structure;
+      resealDigest(m.contentDigest);
+    },
+    'BACKUP_DIGEST_INVALID',
+  ],
+  [
+    'فئةُ بنيةٍ محذوفة',
+    (m) => {
+      delete m.contentDigest.structure.categories.views;
+      resealDigest(m.contentDigest);
+    },
+    'BACKUP_DIGEST_INVALID',
+  ],
+  [
+    'كائنُ بنيةٍ معدَّلٌ بلا إعادةِ ختمِ فئتِه',
+    (m) => {
+      const objects = m.contentDigest.structure.categories.indexes.objects;
+      const [first] = Object.keys(objects);
+      assert.ok(first, 'فئةُ الفهارسِ فارغة');
+      objects[first] = 'e'.repeat(64);
+      resealDigest(m.contentDigest);
+    },
+    'BACKUP_DIGEST_INVALID',
+  ],
+  [
+    'بنيةٌ في الإصدار 1',
+    (m) => {
+      m.contentDigest.version = 1;
+      resealDigest(m.contentDigest);
+    },
+    'BACKUP_DIGEST_INVALID',
   ],
   [
     'صيغةٌ غريبة',
@@ -2812,6 +2849,49 @@ for (const [
     },
   );
 }
+
+test(
+  'WL-659: نسخةٌ ببصمةِ الإصدار 1 (‏قبلَ البنية) تُستعادُ متحقَّقةً بنطاقِها، والإصدارُ الرئيسيُّ المختلفُ يُرفَضُ بسببٍ مُسمّى',
+  { skip: skipWithoutDatabase, timeout: PER_TEST_TIMEOUT_MS },
+  async () => {
+    const { source, sourceUrl, dump } = await seededBackup('digestv1');
+    const t1 = await createIsolatedDatabase('digestv1dst');
+    const t2 = await createIsolatedDatabase('digestmajdst');
+    const dir = registerTmpRoot(fs.mkdtempSync(path.join(os.tmpdir(), 'backup-digestmaj-')));
+    const dump2 = path.join(dir, 'state.dump');
+    fs.copyFileSync(dump, dump2);
+    fs.copyFileSync(`${dump}.manifest.json`, `${dump2}.manifest.json`);
+    try {
+      editManifest(dump, (m) => {
+        assert.equal(m.contentDigest.version, 2);
+        delete m.contentDigest.structure;
+        m.contentDigest.version = 1;
+        m.contentDigest.scope = digestScope(1);
+        resealDigest(m.contentDigest);
+      });
+      const r1 = await runNode([RESTORE_SCRIPT, dump, '--database', t1.name], sourceUrl);
+      assert.equal(r1.code, 0, r1.stderr);
+      assert.match(r1.stdout, /\[CONTENT_VERIFIED\]/);
+      editManifest(dump2, (m) => {
+        m.contentDigest.structure.serverMajor -= 1;
+        resealDigest(m.contentDigest);
+      });
+      const before = await targetImage(t2.pool);
+      const r2 = await runNode([RESTORE_SCRIPT, dump2, '--database', t2.name], sourceUrl);
+      assert.equal(r2.code, 1, r2.stdout);
+      assert.doesNotMatch(r2.stdout, /RESTORE_OK/);
+      assert.match(
+        r2.stderr,
+        /\[RESTORE_CONTENT_MISMATCH\].*structure: الإصدارُ الرئيسيُّ للخادم/u,
+      );
+      assert.equal(await targetImage(t2.pool), before);
+    } finally {
+      await t2.drop();
+      await t1.drop();
+      await source.drop();
+    }
+  },
+);
 
 test(
   'WL-606: بيانٌ مُزوَّرٌ متّسقٌ مع نفسِه يجتازُ verify ثمّ يُرفَضُ RESTORE_CONTENT_MISMATCH (‏الختمُ ليس توقيعاً)',
@@ -3009,14 +3089,22 @@ test(
       table.replace('a text', 'a varchar(10)'),
       ins(rows),
     ]);
-    assert.deepEqual(contentDigestDifferences(base, retyped), ['table t: columns']);
+    // ‏`WL-659`: والبنيةُ (‏v2) تراه أيضاً في فئةِ الأعمدةِ وحدَها.
+    assert.deepEqual(contentDigestDifferences(base, retyped), [
+      'table t: columns',
+      'structure columns state.t.a: مختلف',
+    ]);
     // جدولٌ زائدٌ أو ناقص، ودفترٌ مختلف.
     const extra = await digestScratch('dgextra', [
       table,
       ins(rows),
       `CREATE TABLE state.u (x int)`,
     ]);
-    assert.deepEqual(contentDigestDifferences(base, extra), ['table u: غيرُ موجودٍ في النسخة']);
+    assert.deepEqual(contentDigestDifferences(base, extra), [
+      'table u: غيرُ موجودٍ في النسخة',
+      'structure relations state.u: غيرُ موجودٍ في النسخة',
+      'structure columns state.u.x: غيرُ موجودٍ في النسخة',
+    ]);
     const ledger = await digestScratch('dgledger', [
       table,
       ins(rows),
@@ -3048,9 +3136,15 @@ test(
     const decreasing = await digestScratch('dgseqd', [
       `CREATE SEQUENCE state.s INCREMENT BY -1 MINVALUE -100 MAXVALUE 100 START WITH 10`,
     ]);
-    assert.deepEqual(contentDigestDifferences(base, decreasing), ['sequence s: increment']);
+    // ‏`WL-659`: تعريفُ المتسلسلةِ بنيةٌ أيضاً — يُرى في `sequenceDefs` وحدَها.
+    assert.deepEqual(contentDigestDifferences(base, decreasing), [
+      'sequence s: increment',
+      'structure sequenceDefs state.s: مختلف',
+    ]);
     assert.deepEqual(contentDigestDifferences(base, await digestScratch('dgseqe', [])), [
       'sequence s: غائبٌ عن المستعاد',
+      'structure relations state.s: غائبٌ عن المستعاد',
+      'structure sequenceDefs state.s: غائبٌ عن المستعاد',
     ]);
   },
 );
@@ -3118,7 +3212,20 @@ async function wl608RoundTrip(label) {
     assert.equal(restore.code, 0, restore.stderr);
     assert.match(restore.stdout, /\[CONTENT_VERIFIED\]/);
     const manifest = JSON.parse(fs.readFileSync(`${dump}.manifest.json`, 'utf8'));
-    return { source, target, manifest, cleanup, preBackup };
+    // ‏`WL-659`: بصمةُ v1 للمحتوى نفسِه (‏من المصدرِ بعدَ النسخِ ولم يتغيّر) — للمقارنةِ بما كانَ يُرى.
+    const v1 = await source.pool.connect();
+    /** @type {Record<string, any>} */
+    let manifestV1;
+    try {
+      await v1.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+      manifestV1 = {
+        contentDigest: await computeContentDigest(v1, 'public.schema_migrations', { version: 1 }),
+      };
+      await v1.query('ROLLBACK');
+    } finally {
+      v1.release();
+    }
+    return { source, target, manifest, manifestV1, cleanup, preBackup };
   } catch (error) {
     await cleanup();
     throw error;
@@ -3130,7 +3237,9 @@ async function productionDigestDiff(pool, manifest) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
-    const digest = await computeContentDigest(client, 'public.schema_migrations');
+    const digest = await computeContentDigest(client, 'public.schema_migrations', {
+      version: manifest.contentDigest.version,
+    });
     await client.query('ROLLBACK');
     return contentDigestDifferences(manifest.contentDigest, digest);
   } finally {
@@ -3204,7 +3313,7 @@ test(
 );
 
 test(
-  'WL-608 DIGEST-COVERAGE: تلاعبٌ بكلِّ فئةٍ بنيويّةٍ بعدَ الاستعادة لا تراه بصمةُ WL-606 (‏فـCONTENT_VERIFIED كانَ يُعلَن) ويراه النموذجُ في فئتِه وحدَها',
+  'WL-608/WL-659 DIGEST-COVERAGE: تلاعبٌ بكلِّ فئةٍ بنيويّةٍ بعدَ الاستعادة كانت بصمةُ WL-606 لا تراه، وتراه بصمةُ الإنتاجِ v2 في فئتِه وحدَها كما يراه النموذج',
   { skip: skipWithoutDatabase, timeout: PER_TEST_TIMEOUT_MS },
   async (t) => {
     const rt = await wl608RoundTrip('cov608gap');
@@ -3229,19 +3338,30 @@ test(
       ]);
       let prev = await coverageProbe(rt.target.pool, { settings: DIGEST_SETTINGS });
       assert.deepEqual(await productionDigestDiff(rt.target.pool, rt.manifest), []);
+      assert.deepEqual(await productionDigestDiff(rt.target.pool, rt.manifestV1), []);
+      /** @type {Set<string>} */
+      const seen = new Set();
       for (const [category, sql] of tampers) {
         await rt.target.pool.query(sql);
         const next = await coverageProbe(rt.target.pool, { settings: DIGEST_SETTINGS });
         assert.deepEqual(Object.keys(coverageDiff(prev, next)), [category], `${category}: ${sql}`);
+        // ‏`WL-659`: بصمةُ الإنتاجِ (‏v2) تراه الآنَ، والجديدُ من فروقِها في فئتِه وحدَها؛ وبصمةُ v1 صامتةٌ كما كانت.
+        const diff = await productionDigestDiff(rt.target.pool, rt.manifest);
+        const fresh = diff.filter((d) => !seen.has(d));
+        assert.ok(fresh.length > 0, `${category}: بصمةُ الإنتاجِ v2 لم ترَ التلاعب`);
+        for (const d of fresh) {
+          assert.ok(d.startsWith(`structure ${category} `), `${category}: فرقٌ خارجَ الفئة: ${d}`);
+          seen.add(d);
+        }
         assert.deepEqual(
-          await productionDigestDiff(rt.target.pool, rt.manifest),
+          await productionDigestDiff(rt.target.pool, rt.manifestV1),
           [],
-          `${category}: بصمةُ الإنتاجِ لا تغطّي الفئة — لو رأتها لكانَ هذا الاختبارُ خاطئاً`,
+          `${category}: بصمةُ v1 لا تغطّي البنية`,
         );
         prev = next;
       }
       t.diagnostic(
-        `${tampers.length}/${tampers.length} فئاتٍ: بصمةُ WL-606 صامتة، والنموذجُ يحدّدُ الفئة`,
+        `${tampers.length}/${tampers.length} فئاتٍ: بصمةُ v1 صامتة، وv2 والنموذجُ يحدّدانِ الفئة`,
       );
     } finally {
       await rt.cleanup();
