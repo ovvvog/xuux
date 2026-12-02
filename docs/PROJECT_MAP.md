@@ -25,7 +25,7 @@
 | `sim/` | محاكياتُ تطوير: `tpm` و`tpm-host` و`tpm-ceremony` و`freshness-nv` و`channel` — **دليلُ محاكاةٍ لا عتاد** | `sim/tpm/README.md` · ADR [`0007`](adr/0007-tpm-nv-counter-freshness-anchor-design.md) |
 | `web/` · `clients/state-reader/` | واجهةُ عرضٍ ساكنة وقارئُ حالةٍ خارجيّ | [`EXTERNAL_CONSUMER.md`](EXTERNAL_CONSUMER.md) |
 | `engines/` `interfaces/` `contracts/` `operations/` `data-platform/` `infrastructure/` `federation/` | **عناوينُ مجلّداتٍ بلا كودٍ تنفيذيّ** (‏`README.md` من أربعةِ أسطر) | [`README.md`](README.md) §6 |
-| `civilization/` `institutions/001-…` `federation/regions/001/…` | عيّنةٌ قالبيّةٌ مرجعيّةٌ (‏109 ملفّات بقرارِ المالك 2026-08-23، رأسُ القائمة) محروسةٌ بـ`guard:templates` — `DOC-21` | [`audit/template-allowlist.txt`](audit/template-allowlist.txt) |
+| `civilization/` `institutions/001-…` `federation/regions/001/…` | عيّنةٌ قالبيّةٌ مرجعيّةٌ (‏109 ملفّات بقرارِ المالك 2026-08-23، ومرجعٌ دائمٌ بقرارِ `WL-657`) محروسةٌ بـ`guard:templates` — `DOC-21` مُغلَق | [`audit/template-allowlist.txt`](audit/template-allowlist.txt) |
 
 ## 2 — نقاطُ الدخولِ ومساراتُ التنفيذ
 
