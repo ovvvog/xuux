@@ -387,6 +387,16 @@ test('static: حارسُ نطاقِ الإقلاعِ الإنتاجيِّ (WL-41
     'src/root-of-trust/commit-barrier.mts': '610845c6bf599e274d83629209b158caa260360b',
     'src/identity/capability-grant-store.mjs': 'af6ce29c1321d5395302b212be81795ea1c9eb5c',
   }));
+  // قرارُ المالكِ (‏2026-12-02 16:30 +03 — **إذنٌ صريحٌ بالفرقِ بعينِهِ**: طُرِحَ الفرقُ على المالكِ ببصمتَيهِ
+  // (‏`b47060cd` ⇒ `617b2708`) ملفّاً كاملاً قبلَ الدفع، فوافقَ صراحةً «أذنتُ بالفرقين كما هما»): استثناءٌ مسمّى
+  // مؤرَّخٌ **بملفٍّ واحدٍ** هو موضعُ `LIVE-67`…`LIVE-74` في مدخلةِ `WL-663` — قراءةُ السلسلةِ الصارمة، وقفلُ
+  // الإصدار، والحجزُ قبلَ التوقيع، والنشرُ بـCAS، ومسارُ الحاجزِ بمعاملتين. **وهذا الاستثناءُ لا يُضعِفُ شيئًا
+  // آخرَ:** بقيةُ `src/root-of-trust` و`src/production` والملفاتُ المسماةُ وإغلاقُ تبعياتِ الإقلاعِ ومدخلةُ
+  // `R3-A-01` محميةٌ كما كانتْ، ولا مساسَ لـ`SUPPORTED_FRESHNESS_BACKENDS`. **والاستثناءُ مربوطٌ بالبصمةِ
+  // المعتمدةِ لا بالمسارِ وحدَه:** أيُّ تعديلٍ لاحقٍ — ولو سطرًا — يُخرجُ بصمتَهُ عن هذه فيعودُ محميًّا.
+  const WL663_OWNER_AUTHORIZED = new Map(Object.entries({
+    'src/root-of-trust/halt-switch.mts': '617b270814c565fd0eb22cfae133cd7a4bcd8170',
+  }));
   const currentBlob = (f) => spawnSync('git', ['hash-object', '--', f], { cwd: root, encoding: 'utf8' }).stdout.trim();
   const PROTECTED_DIRS = ['src/production/', 'src/root-of-trust/'];
   const isProtected = (f) => NAMED_PROTECTED.includes(f) || PROTECTED_DIRS.some((d) => f.startsWith(d)) || closure.has(f);
@@ -427,11 +437,12 @@ test('static: حارسُ نطاقِ الإقلاعِ الإنتاجيِّ (WL-41
     assert.equal(after, before, `مدخلةُ ${CONTRACT_ENTRY} في ${CONTRACT_PATH} عُدِّلَتْ في هذه الدفعةِ — هذا خارجَ نطاقِ الدفعةِ (يجوزُ تحديثُ غيرِها من المدخلاتِ)`);
   }
 
-  // القبولُ بالبصمةِ من **أحدثِ إذنٍ مسمّى لكلِّ مسارٍ** (WL-534 ثمّ WL-516 ثمّ WL-515 ثمّ WL-493 ثمّ WL-492 ثمّ WL-491 ثمّ WL-488 ثمّ WL-478 ثمّ WL-465 ثمّ WL-461 ثمّ WL-434): الإذنُ
+  // القبولُ بالبصمةِ من **أحدثِ إذنٍ مسمّى لكلِّ مسارٍ** (WL-663 ثمّ WL-534 ثمّ WL-516 ثمّ WL-515 ثمّ WL-493 ثمّ WL-492 ثمّ WL-491 ثمّ WL-488 ثمّ WL-478 ثمّ WL-465 ثمّ WL-461 ثمّ WL-434): الإذنُ
   // اللاحقُ يُثبّتُ بصمةً جديدةً فيُلغي حُكمَ البصمةِ الأقدمِ على المسارِ نفسِهِ (إرجاعُ الملفِ
   // إلى بصمةٍ سابقةٍ رفضٌ لا قبولٌ)، والملفاتُ التي لأحدها وحدَه إذنٌ تبقى على بصمتِه.
   const ownerAuthorizedBlob = (f) => {
     const expected =
+      WL663_OWNER_AUTHORIZED.get(f) ??
       WL534_OWNER_AUTHORIZED.get(f) ??
       WL516_OWNER_AUTHORIZED.get(f) ??
       WL515_OWNER_AUTHORIZED.get(f) ??
