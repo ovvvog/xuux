@@ -51,6 +51,7 @@ import {
 import { FileCapabilityGrantStore } from '../../src/identity/capability-grant-store.mjs';
 import { registerTmpRoot } from '../helpers/tmp-roots.mjs';
 import { FileStateBoundSocket, bootRoot, makeKeys, royalCommand } from '../helpers/wl-326-root.mjs';
+import { recordSignedEpochs } from '../helpers/wl-663-signed-log.mjs';
 
 const CHILD = fileURLToPath(new URL('../helpers/wl-326-crash-child.mjs', import.meta.url));
 
@@ -1423,19 +1424,13 @@ const LIVE74_TAMPERS = {
     ),
 };
 
-/** العبثُ الذي يمرُّ معه `assertOperational` اليومَ (‏مقيسٌ في `WL-522`). */
-const LIVE74_ASSERT_PASSES = [
-  'history-empty',
-  'history-delete',
-  'history-last-only',
-  'history-mid-delete',
-  'history-mid-corrupt',
-  'history-append-garbage',
-  'history-duplicate-last',
-  'epoch-down',
-  'epoch-delete',
-  'node-foreign',
-];
+/**
+ * العبثُ الذي يمرُّ معه `assertOperational` قبلَ أوّلِ معاملة. كانَ 10/14 في `WL-522`؛ وبعدَ
+ * `WL-663` (‏تحقّقُ السلسلةِ وملفِّ العهدِ وقتَ القراءة) بقيَ واحدٌ: عقدةٌ أجنبيّةٌ في سجلِّ
+ * العُقد — ليست حالةَ الإيقافِ نفسَها، وتُكشَفُ ببصمةِ الحالةِ في أوّلِ معاملةٍ وقتَ التشغيل،
+ * فيُغلِقُ الحاجزُ المُسيَّجُ القراءةَ (‏`HALT_BARRIER_FENCED`). قلبٌ صريحٌ لتوصيفِ `WL-522`.
+ */
+const LIVE74_ASSERT_PASSES = ['node-foreign'];
 
 /**
  * القراءةُ المغلقةُ المختبريّة — **في الاختبارِ وحدَه**، لا تكتبُ شيئًا.
@@ -1706,20 +1701,23 @@ if (process.env.XUUX_BENCH_BARRIER === '1') {
 }
 
 describe('WL-522/LIVE-74 — العبثُ وقتَ التشغيلِ وقراءةٌ مغلقةٌ مختبريّة (‏N7، مختبرًا لا إنتاجًا)', () => {
-  test('توصيف: بعدَ كلِّ عبثٍ من 14 يُسيَّجُ الإيقافُ الملكيّ، و`assertOperational` يمرُّ في 10 منها', async () => {
+  test('WL-663: بعدَ كلِّ عبثٍ من 14 لا حرمانَ من الإيقاف — `assertOperational` يمرُّ في 1 وحدَه، والإيقافُ المُسيَّجُ يتركُ الحالةَ `halted` 14/14', async () => {
     const passes = [];
     for (const [name, tamper] of Object.entries(LIVE74_TAMPERS)) {
       const { ws, keys, runtime } = await bootedWithHistory();
       try {
         assert.equal(labClosedRead(runtime, ws.root).why, null, `${name}: لا إنذارَ قبلَ العبث`);
+        assert.equal(runtime.haltSwitch.read().state, 'running', `${name}: سليمٌ قبلَ العبث`);
         tamper(ws.root);
         if (thrownOrNull(() => runtime.haltSwitch.assertOperational()) === null) passes.push(name);
+        // الإيقافُ الملكيُّ ما زالَ يُسيَّجُ (‏الحاجزُ يرى الكاتبَ الأجنبيّ) — وهذا صحيح: لا يُختَمُ
+        // فوقَ قرصٍ عبثَت به يدٌ أجنبيّة. أمّا الفرقُ فبعدَه: الحالةُ تُقرأُ `halted` لا `running`.
         const halt = await rejection(() => royal(runtime, keys, 'halt'));
-        assert.equal(
-          halt.code,
-          'STATE_FOREIGN_WRITE_DETECTED',
-          `LIVE-74 مفتوح (${name}): الإيقافُ الملكيُّ يُسيَّجُ وقتَ التشغيل`,
-        );
+        assert.equal(halt.code, 'STATE_FOREIGN_WRITE_DETECTED', name);
+        const after = runtime.haltSwitch.read();
+        assert.equal(after.state, 'halted', `${name}: لا حرمانَ من الإيقاف — الحالةُ موقوفة`);
+        assert.ok(after.problem !== undefined, `${name}: موقوفةٌ بعطبٍ مسمّى`);
+        assert.throws(() => runtime.haltSwitch.assertOperational(), { code: 'SOVEREIGN_HALT' });
       } finally {
         await runtime.close().catch(() => undefined);
         ws.cleanup();
@@ -1728,7 +1726,7 @@ describe('WL-522/LIVE-74 — العبثُ وقتَ التشغيلِ وقراءة
     assert.deepEqual(
       passes,
       LIVE74_ASSERT_PASSES,
-      'LIVE-74 مفتوح: الحرمانُ من الإيقافِ حتّى الإقلاع',
+      'WL-663: لا يمرُّ قبلَ المعاملةِ إلّا العقدةُ الأجنبيّة',
     );
   });
 
@@ -1781,6 +1779,104 @@ describe('WL-522/LIVE-74 — العبثُ وقتَ التشغيلِ وقراءة
     }
   });
 });
+
+// ── WL-663 (‏`LIVE-71`/`LIVE-73`): مصفوفةُ SIGKILL على مسارِ الإيقافِ الملكيِّ المربوطِ بالحاجز ──
+//
+// الإيقافُ صارَ ثلاثَ خطوات: معاملةُ الفحصِ والحجزِ (‏قصدُ `halt`) ← التوقيعُ داخلَ التوكن ←
+// معاملةُ النشرِ (‏`halt.publish`) بعدَ CAS. تُقتَلُ العمليّةُ في كلِّ مرحلةٍ من المعاملتين وقبلَ
+// التوقيعِ وبعدَه (‏12 نقطة)، ثمّ تُقلِعُ الأمُّ الجذرَ نفسَه وتُصدِرُ الأمرَ التالي. والحكمُ على
+// سجلِّ التواقيعِ خارجَ الجذرِ عبرَ العمليّتين: **لا عهدَ يُوقَّعُ مرّتين**، والسلسلةُ سليمة،
+// وكلُّ سطرٍ في التاريخِ وقّعَه الملكُ ولا شبحَ بعدَ الإقلاع (‏آخرُ التاريخِ هو الحاليّ).
+const CHILD_663 = fileURLToPath(new URL('../helpers/wl-663-halt-crash-child.mjs', import.meta.url));
+const KILLS_663 = [
+  ...['S2', 'S3', 'S4', 'S5', 'ACK'].map((stage) => ({ intent: 'halt', stage })),
+  { sign: 'before' },
+  { sign: 'after' },
+  ...['S2', 'S3', 'S4', 'S5', 'ACK'].map((stage) => ({ intent: 'halt.publish', stage })),
+];
+
+describe('WL-663/LIVE-71 — SIGKILL في 12 نقطةً على الإيقافِ المربوطِ بالحاجز: لا عهدَ بتوقيعَين ولا شبح', () => {
+  for (const kill of KILLS_663) {
+    const name = kill.sign ? `توقيع:${kill.sign}` : `${kill.intent}:${kill.stage}`;
+    test(name, async () => {
+      const ctx = await provisioned();
+      const signedLog = join(ctx.base, 'signed.jsonl');
+      writeFileSync(signedLog, '');
+      try {
+        const file = join(ctx.base, `child-663-${Math.random().toString(36).slice(2)}.json`);
+        writeFileSync(
+          file,
+          JSON.stringify({
+            root: ctx.root,
+            keys: ctx.keys,
+            socketFile: ctx.socketFile,
+            op: 'halt',
+            kill,
+            signedLog,
+          }),
+        );
+        const child = spawnSync(process.execPath, [CHILD_663, file], {
+          encoding: 'utf8',
+          timeout: 60_000,
+        });
+        assert.equal(child.signal, 'SIGKILL', `قُتِلَت: ${child.stderr}`);
+        const runtime = await bootRoot(
+          ctx.root,
+          ctx.keys,
+          new FileStateBoundSocket(ctx.socketFile),
+        );
+        try {
+          recordSignedEpochs(runtime, signedLog);
+          const afterCrash = runtime.haltSwitch.read();
+          // الانهيارُ لا يُوسِّعُ أبداً: إمّا لم يقعْ شيءٌ (‏`running`)، أو الحالةُ موقوفة.
+          assert.ok(
+            afterCrash.state === 'halted' || afterCrash.epoch === 0,
+            `${name}: ${JSON.stringify({ state: afterCrash.state, epoch: afterCrash.epoch, problem: afterCrash.problem })}`,
+          );
+          const next =
+            afterCrash.state === 'halted' && afterCrash.problem === undefined ? 'resume' : 'halt';
+          await royal(runtime, keys663(ctx), next);
+          const reading = runtime.haltSwitch.read();
+          assert.equal(reading.problem, undefined, `${name}: سليمٌ بعدَ الأمرِ التالي`);
+          assert.equal(reading.state, next === 'halt' ? 'halted' : 'running');
+          const signed = readFileSync(signedLog, 'utf8')
+            .split('\n')
+            .filter((line) => line.length > 0)
+            .map((line) => JSON.parse(line));
+          const epochs = signed.map((entry) => entry.epoch);
+          assert.equal(
+            new Set(epochs).size,
+            epochs.length,
+            `${name}: عهدٌ بتوقيعَين ${JSON.stringify(epochs)}`,
+          );
+          assert.deepEqual(runtime.haltSwitch.verifyHistory().ok, true, name);
+          const history = runtime.haltSwitch.history();
+          const signedHashes = new Set(signed.map((entry) => entry.hash));
+          for (const directive of history) {
+            assert.ok(
+              signedHashes.has(directive.hash),
+              `${name}: سطرُ ${directive.epoch} وُقِّعَ في القياس`,
+            );
+          }
+          assert.equal(
+            history.at(-1)?.hash,
+            reading.directive?.hash,
+            `${name}: لا شبحَ — آخرُ التاريخِ هو الحاليّ`,
+          );
+        } finally {
+          await runtime.close();
+        }
+      } finally {
+        ctx.cleanup();
+      }
+    });
+  }
+});
+
+/** مفاتيحُ السياق (‏اسمٌ صريحٌ لما يُمرَّرُ إلى `royal`). */
+function keys663(ctx) {
+  return ctx.keys;
+}
 
 /** يُرجعُ الخطأَ المتزامنَ أو `null`. */
 function thrownOrNull(fn) {
