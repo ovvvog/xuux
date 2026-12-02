@@ -36,6 +36,7 @@ import {
 } from './backup.mjs';
 import { assertClientNotOlder, readToolVersion, resolvePgTool } from './lib/pg-tools.mjs';
 import { PsqlSession } from './lib/psql-session.mjs';
+import { assertSupportedServer } from '../src/persistence/migrator.mjs';
 
 const STATE_SCHEMA = 'state';
 const MIGRATION_LEDGER = 'schema_migrations';
@@ -82,6 +83,7 @@ export const RESTORE_ERRORS = Object.freeze({
   TARGET_LOCK_LOST: 'RESTORE_TARGET_LOCK_LOST',
   ADMIN_UNREACHABLE: 'RESTORE_ADMIN_UNREACHABLE',
   CROSS_MAJOR_STRUCTURE: 'RESTORE_CROSS_MAJOR_STRUCTURE',
+  SERVER_UNSUPPORTED: 'RESTORE_SERVER_UNSUPPORTED',
 });
 
 /**
@@ -186,7 +188,23 @@ const ADMIN_SESSION_NEUTRAL = ['SET idle_session_timeout = 0', 'SET statement_ti
  */
 const PUMP_IDLE_TX_TIMEOUT_MS = Math.max(IDLE_TX_TIMEOUT_MS, PUMP_STALL_TIMEOUT_MS);
 const ADMIN_IDLE_TIMEOUT_MS = IDLE_TX_TIMEOUT_MS;
-const ADMIN_HEARTBEAT_MS = Math.max(100, Math.floor(ADMIN_IDLE_TIMEOUT_MS / 4));
+/**
+ * ‏`WL-662` (‏البند 5 — مقيس): كانت النبضةُ `max(100, floor(idle/4))` فحدٌّ ≤ 400 م‌ث يُضيِّقُ الهامشَ دونَ 4× وحدٌّ ≤ 100
+ * يجعلُ النبضةَ ≥ الحدّ — ‏`RESTORE_IDLE_TX_TIMEOUT_MS=100` وضخٌّ يتوقّفُ 3 ث ⇒ ‏`RESTORE_TARGET_LOCK_LOST` في 2/2 (‏الخادمُ أنهى
+ * وصلةَ الإدارة). الإصلاح: حدٌّ أدنى معلَن (‏`MIN_IDLE_TX_TIMEOUT_MS`) يُرفَضُ ما دونَه بـ`RESTORE_ARGUMENT` قبلَ أيِّ لمس،
+ * والنبضةُ ربعُ الحدِّ دائماً (‏≥ 250 م‌ث) — هامشُ 4× ثابتٌ لا يتآكلُ بأرضيّة.
+ */
+export const MIN_IDLE_TX_TIMEOUT_MS = 1_000;
+/** @param {number} idleMs */
+export function adminHeartbeatMs(idleMs) {
+  if (!Number.isInteger(idleMs) || idleMs < MIN_IDLE_TX_TIMEOUT_MS) {
+    throw new RestoreError(
+      RESTORE_ERRORS.ARGUMENT,
+      `RESTORE_IDLE_TX_TIMEOUT_MS=${idleMs} أقلُّ من الأدنى ${MIN_IDLE_TX_TIMEOUT_MS} م‌ث: نبضةُ وصلةِ الإدارةِ (‏ربعُ الحدّ) لا تسبقُ إنهاءَ الخادمِ لها بهامشٍ كافٍ — لم يُلمَسْ شيء.`,
+    );
+  }
+  return Math.floor(idleMs / 4);
+}
 const CLIENT_CHECK_INTERVAL_MS = 1_000;
 /**
  * ‏`client_connection_check_interval` (‏PG ≥ 14) غيرُ مدعومٍ على كلِّ منصّاتِ الخادم (‏خطأٌ عندَ ضبطِه): يُحاوَلُ ولا يُفشِلُ الجلسة.
@@ -686,6 +704,7 @@ export async function resolveVerifiedRestoreTool(dumpServerVersion) {
  */
 export async function restoreBackup(options, databaseUrl) {
   const url = requireDatabaseUrl(databaseUrl);
+  adminHeartbeatMs(ADMIN_IDLE_TIMEOUT_MS); // ‏`WL-662`: يرفضُ حدَّ خمولٍ دونَ الأدنى قبلَ أيِّ قراءةٍ أو وصلة.
   if (!fs.existsSync(options.dumpPath)) {
     throw new BackupError(BACKUP_ERRORS.FILE_MISSING, `ملف النسخة غير موجود: ${options.dumpPath}`);
   }
@@ -917,14 +936,21 @@ async function restoreVerifiedArchive(options, url, verified) {
   try {
     // ‏`WL-660`: بنيةٌ من إصدارٍ رئيسيٍّ آخرَ تُرفَضُ **قبلَ اللمس** (‏كانَ الرفضُ بعدَ تحميلِ الأرشيفِ كلِّه)، أو تُقبَلُ
     // بإذنٍ صريحٍ فتُتحقَّقُ البياناتُ وحدَها — مسارُ الترقيةِ المعتادُ بالنسخِ والاستعادة لا يُغلَقُ ولا يُعلَنُ تحقّقاً كاملاً.
+    // ‏`WL-662`: إصدارُ الخادمِ أوّلاً وقبلَ أيِّ `SET` — ‏PG < 14 كانَ يفشلُ بـ`42704` على `idle_session_timeout`
+    // بلا تشخيص، و15 كانَ يُعلِنُ `[RESTORE_OK]` لمخطّطٍ يستعملُ `pg_auth_members.set_option` الغائبَ فيه (‏مقيس).
+    const targetMajor = assertSupportedServer(
+      (await admin.query(`SELECT pg_catalog.current_setting('server_version_num') AS v`)).rows[0]?.[
+        'v'
+      ],
+      (_code, message) => new RestoreError(RESTORE_ERRORS.SERVER_UNSUPPORTED, message),
+    );
     const sourceMajor = manifest.contentDigest?.structure?.serverMajor;
-    if (sourceMajor !== undefined && options.allowCrossMajorStructure !== true) {
-      const num = Number(
-        (await admin.query(`SELECT pg_catalog.current_setting('server_version_num') AS v`))
-          .rows[0]?.['v'],
-      );
-      const targetMajor = Math.floor(num / 10000);
-      if (targetMajor !== sourceMajor) throw crossMajorError(sourceMajor, targetMajor);
+    if (
+      sourceMajor !== undefined &&
+      options.allowCrossMajorStructure !== true &&
+      targetMajor !== sourceMajor
+    ) {
+      throw crossMajorError(sourceMajor, targetMajor);
     }
     await lockTarget(admin, options.database);
     // ‏`WL-654`: حدٌّ عندَ الخادمِ لعميلٍ غائب (‏انظرْ `ADMIN_IDLE_TIMEOUT_MS`) — النبضةُ قبلَ الضبط، ونبضةٌ واحدةٌ معلّقةٌ على الأكثر.
@@ -942,7 +968,7 @@ async function restoreVerifiedArchive(options, url, verified) {
         .finally(() => {
           beating = null;
         });
-    }, ADMIN_HEARTBEAT_MS);
+    }, adminHeartbeatMs(ADMIN_IDLE_TIMEOUT_MS));
     heartbeat.unref();
     await admin.query(`SET idle_session_timeout = '${ADMIN_IDLE_TIMEOUT_MS}ms'`);
     const { created, oid } = await ensureDatabase(admin, options.database);
