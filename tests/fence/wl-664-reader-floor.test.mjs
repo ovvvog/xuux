@@ -141,7 +141,7 @@ test('WL-664: `scripts/worker.mjs` في الإنتاجِ بلا حدٍّ يخر�
     HALT_PUBLIC_KEY: publicPem,
     HALT_FILE: ctx.file,
     // قاعدةٌ غيرُ موجودة: إن وصلَ العاملُ إليها فالفحصُ لم يقعْ قبلَها.
-    DATABASE_URL: 'postgresql://nobody:nothing@127.0.0.1:1/none',
+    DATABASE_URL: 'postgresql://nobody@127.0.0.1:1/none',
   };
   const run = spawnSync(process.execPath, [WORKER, '--worker', 'wl664', '--once'], {
     env,
