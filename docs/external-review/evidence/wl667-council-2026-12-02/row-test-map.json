@@ -1,0 +1,153 @@
+{
+  "UF-01": [
+    "tests/root-of-trust/production-runtime.test.mjs",
+    "tests/root-of-trust/replay-limit.test.mjs",
+    "tests/root-of-trust/round-2-remediation.test.mjs",
+    "tests/root-of-trust/round-3-remediation.test.mjs"
+  ],
+  "UF-03": [
+    "tests/root-of-trust/production-runtime.test.mjs",
+    "tests/root-of-trust/replay-limit.test.mjs",
+    "tests/root-of-trust/round-2-remediation.test.mjs",
+    "tests/root-of-trust/round-3-remediation.test.mjs"
+  ],
+  "UF-07": [
+    "tests/root-of-trust/command-ledger.test.mjs",
+    "tests/root-of-trust/production-runtime.test.mjs",
+    "tests/root-of-trust/replay-limit.test.mjs",
+    "tests/root-of-trust/round-2-remediation.test.mjs",
+    "tests/root-of-trust/round-3-remediation.test.mjs"
+  ],
+  "M11.04-F05": [
+    "tests/root-of-trust/production-runtime.test.mjs",
+    "tests/tooling/guard-project-state.test.mjs"
+  ],
+  "M11.04-F07": [
+    "tests/root-of-trust/round-4-halt-log-witness.test.mjs",
+    "tests/tooling/guard-project-state.test.mjs"
+  ],
+  "R5-A-06": [
+    "tests/external-review/ops-1-adversarial.test.mjs",
+    "tests/external-review/scope-drift-check.test.mjs",
+    "tests/external-review/skip-baseline.test.mjs",
+    "tests/root-of-trust/wl-326-commit-barrier.test.mjs"
+  ],
+  "R5-B-05": [
+    "tests/egress/egress-gate.test.mjs",
+    "tests/root-of-trust/r5-b-07-halt-royal-command.test.mjs"
+  ],
+  "R5-B-10": ["tests/policy/enforcement-point.test.mjs"],
+  "R4-K3-01": ["tests/root-of-trust/replay-limit.test.mjs"],
+  "R6-A-05": [
+    "tests/constitution/amendment-path-restore.test.mjs",
+    "tests/core/r6-a-08-kernel-safe-mode-bypass.test.mjs",
+    "tests/governance/quarantine-snapshot-restore.test.mjs",
+    "tests/identity/agent-quarantine-restart.test.mjs",
+    "tests/identity/capability-grant-restart.test.mjs",
+    "tests/inference/budget-snapshot-restore.test.mjs",
+    "tests/production/wl-305-quarantine-restart.test.mjs",
+    "tests/production/wl-361-grants-store-restart.test.mjs",
+    "tests/root-of-trust/wl-363-grants-sealed-state.test.mjs"
+  ],
+  "R6-A-07": [
+    "tests/core/authorization-point.test.mjs",
+    "tests/data/legal-hold-sovereign.test.mjs",
+    "tests/policy/r6-a-07-sovereign-deferral.test.mjs",
+    "tests/policy/simulator.test.mjs",
+    "tests/policy/sovereign-threshold.test.mjs",
+    "tests/production/wl-303-sovereign-authorization.test.mjs",
+    "tests/sim/tpm-ceremony-guard.test.mjs"
+  ],
+  "R6-A-08": [
+    "tests/core/r6-a-08-kernel-safe-mode-bypass.test.mjs",
+    "tests/sim/tpm-ceremony-guard.test.mjs"
+  ],
+  "R6-A-09": ["tests/data/legal-hold-sovereign.test.mjs"],
+  "R6-A-10": [
+    "tests/docs/external-review-pack.test.mjs",
+    "tests/external-review/ops-1-adversarial.test.mjs"
+  ],
+  "R6-B-03": [
+    "tests/persistence/db-real-pg-tls.test.mjs",
+    "tests/persistence/db-tls-handshake.test.mjs"
+  ],
+  "CO55-M11.05-R3-01": [
+    "tests/docs/wl-510-council-retest-package.test.mjs",
+    "tests/notifications/r5-b-04-email-egress.test.mjs",
+    "tests/sim/tpm-ceremony-guard.test.mjs"
+  ],
+  "CO55-M11.05-R3-02": ["tests/authn/king-auth.test.mjs"],
+  "CO55-M11.05-R3-03": ["tests/external-review/contract-rounds-consistency.test.mjs"],
+  "LIVE-25": [
+    "tests/core/kernel-halt-after-seal.test.mjs",
+    "tests/production/wl-303-sovereign-authorization.test.mjs",
+    "tests/production/wl-304-sealed-execution-path.test.mjs"
+  ],
+  "LIVE-27": [
+    "tests/production/wl-306-quarantine-report-sealed.test.mjs",
+    "tests/production/wl-309-quarantine-reporters-sealed.test.mjs"
+  ],
+  "LIVE-30": ["tests/root-of-trust/sealed-audit-ordering.test.mjs"],
+  "LIVE-31": ["tests/core/kernel-halt-after-seal.test.mjs"],
+  "LIVE-32": ["tests/root-of-trust/sealed-event-sink-pending.test.mjs"],
+  "LIVE-34": ["tests/tooling/production-cli-hsm.test.mjs"],
+  "LIVE-35": ["tests/root-of-trust/wl-326-commit-barrier.test.mjs"],
+  "LIVE-36": ["tests/root-of-trust/wl-326-commit-barrier.test.mjs"],
+  "LIVE-37": [
+    "tests/root-of-trust/wl-331-clock-state.test.mjs",
+    "tests/tooling/guard-project-state.test.mjs"
+  ],
+  "LIVE-40": [
+    "tests/fence/halt-integrity.test.mjs",
+    "tests/root-of-trust/live-40-intent-box-limits.test.mjs",
+    "tests/tooling/halt-switch-cli.test.mjs",
+    "tests/tooling/production-cli-hsm.test.mjs"
+  ],
+  "DOC-25": ["tests/tooling/guard-project-state.test.mjs"],
+  "DOC-27": ["tests/tooling/guard-project-state.test.mjs"],
+  "DOC-28": ["tests/tooling/guard-doc-counts.test.mjs"],
+  "LIVE-41": ["tests/root-of-trust/live-41-intent-ordering.test.mjs"],
+  "DOC-29": ["tests/tooling/guard-project-state.test.mjs"],
+  "DOC-30": ["tests/tooling/guard-project-state.test.mjs"],
+  "DOC-31": [
+    "tests/tooling/gen-unified-register.test.mjs",
+    "tests/tooling/guard-project-state.test.mjs"
+  ],
+  "DOC-32": ["tests/tooling/guard-project-state.test.mjs"],
+  "DOC-33": ["tests/tooling/guard-project-state.test.mjs"],
+  "LIVE-48": ["tests/sim/tpm-ceremony-wl416.test.mjs"],
+  "LIVE-49": ["tests/sim/tpm-ceremony-wl416.test.mjs"],
+  "LIVE-50": ["tests/sim/tpm-ceremony-wl416.test.mjs"],
+  "LIVE-51": ["tests/sim/tpm-ceremony-wl416.test.mjs"],
+  "LIVE-52": ["tests/sim/tpm-ceremony-wl416.test.mjs"],
+  "LIVE-53": ["tests/notifications/email-crlf.test.mjs"],
+  "LIVE-55": ["tests/notifications/r5-b-04-email-egress.test.mjs"],
+  "LIVE-56": ["tests/notifications/r5-b-04-email-egress.test.mjs"],
+  "LIVE-75/RLS-INITPLAN": [
+    "tests/fence/db-fence.test.mjs",
+    "tests/fence/lease-expiry.test.mjs",
+    "tests/fence/rls-halted-readers.test.mjs",
+    "tests/fence/rls-initplan-midstatement.test.mjs",
+    "tests/persistence/migrator.test.mjs"
+  ],
+  "LIVE-75/RLS-SILENT-SKIP": [
+    "tests/fence/end-guard.test.mjs",
+    "tests/fence/lease-expiry-silent-skip.test.mjs",
+    "tests/fence/silent-skip-matrix-delete.test.mjs",
+    "tests/fence/silent-skip-matrix-update.test.mjs",
+    "tests/persistence/migrator.test.mjs"
+  ],
+  "LIVE-78": [
+    "tests/persistence/atomicity.test.mjs",
+    "tests/persistence/backup-restore.test.mjs",
+    "tests/persistence/restore-admin-partition.test.mjs",
+    "tests/persistence/restore-atomicity.test.mjs",
+    "tests/persistence/restore-session-timeouts.test.mjs",
+    "tests/persistence/restore-stall.test.mjs",
+    "tests/persistence/restore-target-ownership.test.mjs"
+  ],
+  "LIVE-78/CONTENT-INTEGRITY": [
+    "tests/persistence/atomicity.test.mjs",
+    "tests/persistence/backup-restore.test.mjs"
+  ]
+}
