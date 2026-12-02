@@ -1536,3 +1536,37 @@ test('WL-663: لا إنذارَ كاذبٌ — 60 انتقالاً متعاقب�
   }
   assert.deepEqual(ctx.halt.verifyHistory(), { ok: true, directives: 60 });
 });
+
+// ‏`WL-663` — بقيّةٌ مقيسةٌ لـ`LIVE-68` (‏توصيفٌ لحدٍّ لا إغلاق). محوُ الملفّاتِ الثلاثةِ معاً (‏التوجيهُ
+// والتاريخُ والعهد) يُغلِقُ حيثُ يوجدُ رأسٌ مستقلٌّ (‏`epochFloor`، وفي الإنتاجِ هو أعلى البيانِ المختومِ
+// وشاهدِ السجلِّ المختوم — إلزاميٌّ لكاتبِ الجذر). أمّا القارئُ (‏`readOnly`، كالعامل في
+// `scripts/worker.mjs`) فلا حدَّ له، فيقرأُ دولةً لم تُوقَفْ يوماً. الإصلاحُ (‏حدٌّ للقارئِ) يقلبُ الشطرَ الثاني.
+test('WL-663/LIVE-68: محوُ الثلاثةِ معاً مغلقٌ بالحدِّ المستقلّ؛ وتوصيفُ بقيّة: القارئُ بلا حدٍّ يقرأُ `running` عهدَ 0', () => {
+  const ctx = setup();
+  let floor = 0;
+  const epochFloor = {
+    read: () => floor,
+    raise: (/** @type {number} */ value) => {
+      floor = Math.max(floor, value);
+    },
+  };
+  const writer = new HaltSwitch(ctx.file, ctx.king, {
+    fsync: false,
+    allowUnsignedTestHalt: true,
+    epochFloor,
+  });
+  writer.halt('أ');
+  const reader = new HaltSwitch(ctx.file, ctx.king, { fsync: false, readOnly: true });
+  assert.equal(reader.read().state, 'halted');
+  rmSync(ctx.file);
+  rmSync(ctx.file + HALT_HISTORY_SUFFIX);
+  rmSync(ctx.file + HALT_EPOCH_SUFFIX);
+  const guarded = writer.read();
+  assert.equal(guarded.state, 'halted');
+  assert.equal(guarded.problem, 'HALT_DIRECTIVE_MISSING');
+  // البقيّة: القارئُ بلا حدّ.
+  const unguarded = reader.read();
+  assert.equal(unguarded.state, 'running');
+  assert.equal(unguarded.epoch, 0);
+  assert.equal(unguarded.problem, undefined);
+});

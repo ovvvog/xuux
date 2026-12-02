@@ -1,0 +1,20 @@
+# WL-663 — مصفوفةُ SIGKILL (12 نقطة) على 2603106c + سباقُ عمليّتين
+    ok 1 - halt:S2
+    ok 2 - halt:S3
+    ok 3 - halt:S4
+    ok 4 - halt:S5
+    ok 5 - halt:ACK
+    ok 6 - توقيع:before
+    ok 7 - توقيع:after
+    ok 8 - halt.publish:S2
+    ok 9 - halt.publish:S3
+    ok 10 - halt.publish:S4
+    ok 11 - halt.publish:S5
+    ok 12 - halt.publish:ACK
+# pass 12
+# fail 0
+# \# WL-663 LIVE-71 race outcomes {"one":40,"contended":23,"alreadyHalted":17}
+core3 # tests 127
+core3 # pass 127
+core3 # fail 0
+core3 # skipped 0
