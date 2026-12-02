@@ -1279,7 +1279,7 @@ test('R12 — المصفوفةُ الحاضرةُ تطابقُ الصفوفَ ا
     const text = readFileSync(path.join(tmp, REG), 'utf8');
     const sec = text.slice(text.indexOf('## 8 — '));
     const ids = sec.split('\n').filter((l) => /^\| `[A-Z]/u.test(l));
-    assert.equal(ids.length, 65);
+    assert.equal(ids.length, 68);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -1349,14 +1349,14 @@ test('R12 — صنفٌ خارجَ A…F يُسقِطُ الحاجز', () => {
   }
 });
 
-test('R12/COUNT — الحادثةُ: «73 صفّاً» تبقى على جدولٍ تغيّرَ (‏72، و66 منذُ WL-663، و65 منذُ WL-665) فيُسقِطُ الحاجز، وكانَ يمرّ', () => {
+test('R12/COUNT — الحادثةُ: «73 صفّاً» تبقى على جدولٍ تغيّرَ (‏72، و66 منذُ WL-663، و65 منذُ WL-665، و68 منذُ WL-666) فيُسقِطُ الحاجز، وكانَ يمرّ', () => {
   const tmp = cloneRepo();
   try {
     // ‏`WL-618`: الجدولُ 75 صفّاً، فالحادثةُ نفسُها بفرقِها الأصليّ (‏صفٌّ زائدٌ في النثر)؛ و76 منذُ `WL-620`، و75 منذُ `WL-647` (‏خروجُ `DOC-26`)، و72 منذُ `WL-657` (‏خروجُ `DOC-21` و`LIVE-54` و`OPS-1/R7-COST`)، و66 منذُ `WL-663` (‏خروجُ ستّةِ صفوفِ الإيقاف)، و65 منذُ `WL-665` (‏خروجُ `LIVE-26`).
-    mutateText(tmp, REG, '**65 صفّاً،', '**66 صفّاً،');
+    mutateText(tmp, REG, '**68 صفّاً،', '**69 صفّاً،');
     const { code, stderr } = runGuardWithOutput(tmp);
     assert.equal(code, 1, stderr);
-    assert.match(stderr, /R12\/COUNT: §8 يقولُ 66 صفّاً والجدولُ 65/u);
+    assert.match(stderr, /R12\/COUNT: §8 يقولُ 69 صفّاً والجدولُ 68/u);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -1380,7 +1380,7 @@ test('R12/COUNT — عددُ الصنفِ في سطرِ «العدد:» من ا�
     const r2 = runGuardWithOutput(tmp2);
     assert.equal(r2.code, 1, r2.stderr);
     assert.match(r2.stderr, /R12\/COUNT: §8 يقولُ D = 49 والجدولُ 50/u);
-    assert.match(r2.stderr, /R12\/COUNT: §8 يقولُ C = 12 والجدولُ 11/u);
+    assert.match(r2.stderr, /R12\/COUNT: §8 يقولُ C = 13 والجدولُ 12/u);
   } finally {
     rmSync(tmp2, { recursive: true, force: true });
   }
@@ -1389,7 +1389,7 @@ test('R12/COUNT — عددُ الصنفِ في سطرِ «العدد:» من ا�
 test('R12/COUNT — غيابُ «**N صفّاً**» أو صنفٍ من سطرِ «العدد:» يُسقِطُ (‏فشلٌ مغلق)، والصنفُ يُعلَنُ ولو صفراً ولا يُحذَف', () => {
   const tmp = cloneRepo();
   try {
-    mutateText(tmp, REG, '**65 صفّاً،', '**صفوفاً،');
+    mutateText(tmp, REG, '**68 صفّاً،', '**صفوفاً،');
     mutateText(tmp, REG, ' · **B = 2**', '');
     const { code, stderr } = runGuardWithOutput(tmp);
     assert.equal(code, 1, stderr);
