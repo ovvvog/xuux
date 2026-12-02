@@ -106,6 +106,7 @@ export const ProductionRuntimeErrorCodes = [
   // إفسادُ الجسمِ لا يُسقِطُ الشاهدَ بل يردُّ الإقلاعَ.
   'PRODUCTION_LEDGER_WITNESS_UNREADABLE',
   'PRODUCTION_QUARANTINE_WITNESS_UNREADABLE',
+  'PRODUCTION_AGENT_WITNESS_UNREADABLE',
   'PRODUCTION_GRANTS_WITNESS_UNREADABLE',
   // `S13` (الجولةُ السادسةُ، `WL-237`): جذرٌ قائمٌ — أي بيانٌ مختومٌ كانَ على
   // القرصِ قبلَ هذا الإقلاعِ — بلا سجلِّ وقائعَ أو بلا رأسِه. غيابُ الشاهدِ
@@ -1250,6 +1251,106 @@ export async function quarantineFromSealedLog(
   }
   return [...current.values()];
 }
+/** وكيلٌ مُعادُ بناؤُهُ من السجلِّ المختومِ (`WL-665`، `LIVE-26`). */
+export interface WitnessedAgent {
+  id: string;
+  name: string;
+  role: string;
+  owner: string;
+  kind: 'human' | 'service' | 'autonomous';
+  capabilities: string[];
+  certificate: object;
+  state: 'active' | 'suspended' | 'quarantined' | 'revoked' | 'retired';
+  reason: string | null;
+}
+
+const AGENT_TRANSITIONS = new Set(['active', 'suspended', 'quarantined', 'revoked', 'retired']);
+const AGENT_PUNITIVE = new Set(['suspended', 'quarantined', 'revoked']);
+const AGENT_KINDS = new Set(['human', 'service', 'autonomous']);
+
+/**
+ * يعيدُ بناءَ سجلِّ الوكلاءِ من السجلِّ المختومِ (`WL-665`، `LIVE-26`).
+ *
+ * **الدافعةُ:** سجلُّ الوكلاءِ في التركيبِ الإنتاجيِّ كانَ مستودعاً في الذاكرةِ، فكلُّ وكيلٍ
+ * وحالتُه تُمحى بإعادةِ التشغيلِ ويُرَدُّ طلبُه `IDENTITY_UNKNOWN` (‏مقيسٌ في `WL-305`).
+ * والقرارُ: **السجلُّ المختومُ هو المخزنُ** — كلُّ تسجيلٍ وانتقالٍ قيدٌ مختومٌ مرتَّبٌ أصلاً
+ * تحتَ الكاتبِ الواحدِ وبصمةِ الحالةِ، فلا ملفَّ حالةٍ ثانٍ يُحمى ولا قاعدةَ يكتبُ فيها
+ * غيرُ الجذرِ. وهو ما فعلَه الحجرُ (`quarantineFromSealedLog`) والمنحُ (`grantsFromSealedLog`).
+ *
+ * **مُغلَقٌ لا متساهلٌ:** قيدُ تسجيلٍ ناقصُ الحقولِ (‏ومنه قيودُ ما قبلَ `WL-665` بلا شهادة)
+ * أو انتقالٌ لوكيلٍ لم يُسجَّلْ أو عقابيٌّ بلا سببٍ أو تسجيلٌ مكرَّرٌ للمعرّفِ نفسِه ⇒
+ * `PRODUCTION_AGENT_WITNESS_UNREADABLE` يُوقِفُ الإقلاعَ — لا وكيلٌ يُفترَضُ نشطاً من شاهدٍ
+ * لا يُقرأ. والترتيبُ ترتيبُ السجلِّ: آخرُ انتقالٍ هو الحالة.
+ */
+export async function agentsFromSealedLog(log: PersistentEventLog): Promise<WitnessedAgent[]> {
+  const agents = new Map<string, WitnessedAgent>();
+  const fail = (event: unknown): never => {
+    throw new ProductionRuntimeError(
+      'PRODUCTION_AGENT_WITNESS_UNREADABLE',
+      String((event as { id?: unknown }).id ?? ''),
+    );
+  };
+  for (const event of log.events) {
+    const type = (event as { type?: unknown }).type;
+    if (typeof type !== 'string' || !type.startsWith('agent.')) continue;
+    const suffix = type.slice('agent.'.length);
+    if (suffix !== 'registered' && !AGENT_TRANSITIONS.has(suffix)) continue;
+    let body: unknown;
+    try {
+      body = log.sealed ? await log.openEvent(event) : (event as { data?: unknown }).data;
+    } catch {
+      fail(event);
+    }
+    const record = (body ?? {}) as Record<string, unknown>;
+    const id = record['id'];
+    if (typeof id !== 'string' || id === '') fail(event);
+    const agentId = id as string;
+    if (suffix === 'registered') {
+      const { name, role, owner, kind, capabilities, certificate } = record;
+      if (
+        agents.has(agentId) ||
+        typeof name !== 'string' ||
+        name === '' ||
+        typeof role !== 'string' ||
+        role === '' ||
+        typeof owner !== 'string' ||
+        owner === '' ||
+        typeof kind !== 'string' ||
+        !AGENT_KINDS.has(kind) ||
+        !Array.isArray(capabilities) ||
+        !capabilities.every((c) => typeof c === 'string') ||
+        typeof certificate !== 'object' ||
+        certificate === null
+      ) {
+        fail(event);
+      }
+      agents.set(agentId, {
+        id: agentId,
+        name: name as string,
+        role: role as string,
+        owner: owner as string,
+        kind: kind as WitnessedAgent['kind'],
+        capabilities: [...(capabilities as string[])],
+        certificate: certificate as object,
+        state: 'active',
+        reason: null,
+      });
+      continue;
+    }
+    const current = agents.get(agentId);
+    if (current === undefined) fail(event);
+    const reason = record['reason'];
+    const hasReason = typeof reason === 'string' && reason.trim() !== '';
+    if (AGENT_PUNITIVE.has(suffix) && !hasReason) fail(event);
+    const agent = current as WitnessedAgent;
+    // الملغى لا يعودُ (‏`REVOKED_AGENT_IMMUTABLE` في `transition`): شاهدٌ يقولُ غيرَه مُزوَّر.
+    if (agent.state === 'revoked' && suffix !== 'revoked') fail(event);
+    agent.state = suffix as WitnessedAgent['state'];
+    agent.reason = hasReason ? (reason as string) : null;
+  }
+  return [...agents.values()];
+}
+
 /** شاهدُ منحٍ مُعادُ بناؤُهُ من السجلِّ المختومِ: قيدُ الشاهدِ لكلِّ معرفِ منحٍ. */
 export interface WitnessedCapabilityGrant {
   granted: {
