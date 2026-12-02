@@ -272,6 +272,18 @@ test(
       assert.equal(r.code, 0, `${r.stdout}\n${r.stderr}`);
       assert.match(r.stdout, /\[RESTORE_OK\]/u, r.stdout);
       assert.ok(r.ms > 6_000, `العبارةُ الطويلةُ لم تُنفَّذ (${r.ms} ms)`);
+      // ‏`WL-654`: مسارُ النجاحِ نظيفٌ عندَ الخروج — لا عمليّةَ يتيمةٌ ولا مجلّدٌ مؤقّت، ولا جلسةُ استعادةٍ ولا قفلٌ عندَ الخادم.
+      assert.deepEqual(r.leftover, [], 'عمليّاتٌ باقيةٌ بعدَ RESTORE_OK');
+      assert.deepEqual(r.tmpLeft, [], 'مجلّدٌ مؤقّتٌ باقٍ بعدَ RESTORE_OK');
+      // ‏خروجُ الخلفيّةِ بعدَ إغلاقِ العميلِ غيرُ متزامنٍ مع خروجِ الأداة: ثانيتانِ للرصد، لا انتظارٌ لحدٍّ زمنيّ.
+      const clean = await until(async () => {
+        const st = await serverState(target.name);
+        return st.lockHolders === 0 && st.restoreSessions === 0;
+      }, 2_000);
+      assert.ok(
+        clean,
+        `جلسةٌ أو قفلٌ باقٍ بعدَ RESTORE_OK: ${JSON.stringify(await serverState(target.name))}`,
+      );
     } finally {
       await target.drop();
       await fixture.cleanup();

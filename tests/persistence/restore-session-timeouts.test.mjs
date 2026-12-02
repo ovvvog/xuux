@@ -14,9 +14,22 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { setImmediate as nextTick } from 'node:timers/promises';
+import { performance } from 'node:perf_hooks';
 import pg from 'pg';
 import { createBackup } from '../../scripts/backup.mjs';
-import { assertTargetLock, psqlSessionUrl, RESTORE_ERRORS } from '../../scripts/restore.mjs';
+import {
+  assertTargetLock,
+  insertAfterPreamble,
+  psqlSessionUrl,
+  RESTORE_ERRORS,
+} from '../../scripts/restore.mjs';
+import {
+  assertBoundedFailure,
+  runCli as runAdminCli,
+  serverState,
+  until,
+  wrappedRestoreTool,
+} from '../helpers/restore-admin-cli.mjs';
 import { skipWithoutDatabase } from '../helpers/pg.mjs';
 import {
   l78AdminUrl,
@@ -360,6 +373,162 @@ test(
     } finally {
       await mine.end();
       await other.end();
+    }
+  },
+);
+
+// ‏`WL-654` (‏`LIVE-78`): ‏`insertAfterPreamble` — موضعُ الإدراجِ حدُّ المقدّمة، والبايتاتُ الأخرى كما هي.
+const PREAMBLE =
+  '--\n-- PostgreSQL database dump\n--\n\n\\restrict abc\n\n-- تعليقٌ عربيّ\n\n' +
+  'SET statement_timeout = 0;\nSET idle_in_transaction_session_timeout = 0;\n' +
+  "SELECT pg_catalog.set_config('search_path', '', false);\nSET row_security = off;\n\n";
+const BODY =
+  '--\n-- Name: t; Type: TABLE\n--\n\nCREATE TABLE public.t (x text);\n' +
+  'COPY public.t (x) FROM stdin;\nSET idle_in_transaction_session_timeout = 0;\nقيمة\n\\.\n\n';
+const MARK = "SET idle_in_transaction_session_timeout = '7ms';";
+
+/** @param {Buffer[]} chunks */
+async function throughPreamble(chunks) {
+  const t = insertAfterPreamble(MARK);
+  /** @type {Buffer[]} */
+  const out = [];
+  t.on('data', (c) => out.push(c));
+  const ended = new Promise((resolve, reject) => {
+    t.on('end', resolve);
+    t.on('error', reject);
+  });
+  for (const c of chunks) t.write(c);
+  t.end();
+  await ended;
+  return Buffer.concat(out);
+}
+
+test('WL-654: الإدراجُ بعدَ المقدّمةِ وقبلَ أوّلِ عبارة — بأيِّ تقطيعٍ للبايتات، ولا يُمَسُّ ما في COPY', async () => {
+  const input = Buffer.from(PREAMBLE + BODY, 'utf8');
+  // ‏سطورُ التعليقِ قبلَ أوّلِ عبارةٍ من المقدّمة (‏لا أثرَ لها) ⇒ الإدراجُ قبلَ `CREATE`.
+  const expected = Buffer.from(
+    `${PREAMBLE}${BODY.replace('CREATE TABLE', `${MARK}\nCREATE TABLE`)}`,
+    'utf8',
+  );
+  for (const size of [1, 2, 3, 7, 64, input.length]) {
+    /** @type {Buffer[]} */
+    const chunks = [];
+    for (let i = 0; i < input.length; i += size) chunks.push(input.subarray(i, i + size));
+    const got = await throughPreamble(chunks);
+    assert.ok(got.equals(expected), `تقطيعٌ ${size}: ${got.toString('utf8')}`);
+  }
+});
+
+test('WL-654: خرجٌ مقدّمةٌ كلُّه (‏بلا سطرٍ أخير) ⇒ الإدراجُ في آخرِه على سطرٍ مستقلّ', async () => {
+  const got = await throughPreamble([Buffer.from('SET a = 0;\nSET b = 0;')]);
+  assert.equal(got.toString('utf8'), `SET a = 0;\nSET b = 0;\n${MARK}\n`);
+  assert.equal((await throughPreamble([])).toString('utf8'), `${MARK}\n`);
+});
+
+test('WL-654: مقدّمةٌ لا تنتهي خلالَ 1 MiB ⇒ خطأ، لا إدراجٌ في موضعٍ مجهول', async () => {
+  const line = Buffer.from(`-- ${'x'.repeat(1020)}\n`);
+  await assert.rejects(
+    throughPreamble(Array.from({ length: 1100 }, () => line)),
+    /لم تنتهِ خلالَ 1048576 بايت/u,
+  );
+});
+
+// ‏`WL-654` (‏مراجعةُ #662، 2): حارسُ ضغطِ الرجوعِ يقيسُ **الخمولَ منذُ آخرِ تقدّم** (‏بايتٌ من `pg_restore` أو `drain` من psql)
+// لا مهلةً جداريّةً للضخّ: عباراتٌ متتاليةٌ كلٌّ منها دونَ الحدِّ ومجموعُها فوقَه تمرّ، وعبارةٌ لا تنتهي تُقطَعُ بعدَ الحدِّ من
+// آخرِ تقدّم. والخادمُ بعدَ قتلِ psql: كانت `pg_sleep` تُكمِلُ ممسكةً بأقفالِ المعاملة (‏لا يقرأُ المقبسَ أثناءَ العبارة)؛
+// الآنَ `client_connection_check_interval` يُنهيها.
+const PROGRESS_STEP_MS = 5_000;
+const PROGRESS_SLEEP_S = 2;
+const PROGRESS_STATEMENTS = 4;
+
+test(
+  'WL-654 LIVE-78: تقدّمٌ متقطّعٌ (4×2 ث تحتَ ضغطِ رجوع، مجموعُها فوقَ حدِّ 5 ث) يمرّ، ثمّ عبارةٌ لا تنتهي ⇒ تُقطَعُ بعدَ الحدِّ من آخرِ تقدّم، والخادمُ يُنهي خلفيّتَها',
+  { skip: skipWithoutDatabase, timeout: 90_000 },
+  async () => {
+    const { fixture, dump } = await productionSource('l78prog');
+    const target = await l78BusyTarget('l78progt');
+    const mon = new pg.Client({ connectionString: l78AdminUrl() });
+    await mon.connect();
+    try {
+      const pad = `i=0; while [ $i -lt 4000 ]; do printf -- '-- WL-654 pad %0100d\\n' 0; i=$((i+1)); done`;
+      const stmt = (/** @type {string} */ tag, /** @type {number} */ sec) =>
+        `printf '%s\\n' 'DO $wl$ BEGIN /* wl654-${tag} */ PERFORM pg_sleep(${sec}); END $wl$;'; ${pad}`;
+      const steps = Array.from({ length: PROGRESS_STATEMENTS }, (_, i) =>
+        stmt(`s${i}`, PROGRESS_SLEEP_S),
+      );
+      const tool = wrappedRestoreTool(
+        fixture.dir,
+        `"$REAL" "$@" || exit $?\n${steps.join('\n')}\n${stmt('endless', 600)}`,
+      );
+      const before = await l78TargetImage(target.pool);
+      // ‏مجموعةُ عمليّاتٍ و`TMPDIR` خاصّ (‏`runAdminCli`): يُرى ما بقيَ من psql/`pg_restore` ومن مجلّدِ الاستعادةِ بعدَ الخروج.
+      const done = runAdminCli([dump, '--database', target.name, '--force'], {
+        DATABASE_URL: l78AdminUrl(),
+        PG_RESTORE: tool,
+        RESTORE_STEP_TIMEOUT_MS: String(PROGRESS_STEP_MS),
+      });
+      let exited = false;
+      void done.then(() => {
+        exited = true;
+      });
+      /** @type {Map<string, number>} أوّلُ رصدٍ لكلِّ عبارة (‏ساعةُ الاختبار) */
+      const seen = new Map();
+      while (!exited) {
+        const r = await mon.query(
+          `SELECT substring(query from 'wl654-([a-z0-9]+)') AS tag FROM pg_stat_activity
+            WHERE datname = $1 AND application_name = 'xuux-restore' AND state = 'active'`,
+          [target.name],
+        );
+        const tag = r.rows[0]?.tag;
+        if (typeof tag === 'string' && !seen.has(tag)) seen.set(tag, performance.now());
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      const r = await done;
+      const killedAt = performance.now();
+      assertBoundedFailure(r);
+      const tags = [...seen.keys()];
+      assert.deepEqual(
+        tags,
+        [...steps.map((_, i) => `s${i}`), 'endless'],
+        `لم تُنفَّذِ العباراتُ كلُّها بالترتيب — المرصود: ${JSON.stringify(tags)}\n${r.stderr}`,
+      );
+      const s0 = /** @type {number} */ (seen.get('s0'));
+      const endless = /** @type {number} */ (seen.get('endless'));
+      // ‏مهلةٌ جداريّةٌ للضخِّ كانت ستقطعُ قبلَ `endless` (‏مجموعُ ما قبلَه فوقَ الحدّ): ما بينَ أوّلِ عبارةٍ و`endless` > الحدّ.
+      assert.ok(
+        endless - s0 > PROGRESS_STEP_MS,
+        `ما قبلَ endless ${Math.round(endless - s0)} ms ليسَ فوقَ الحدّ ${PROGRESS_STEP_MS} — لا يُميِّزُ الخمولَ من الجداريّة`,
+      );
+      const m = /psql لم يقرأْ مدخلَه (\d+) ms \(‏حدُّ الخطوة 5000 ms\)/u.exec(r.stderr);
+      assert.ok(m !== null, r.stderr);
+      const idle = Number(m[1]);
+      // ‏الحارسُ يفحصُ كلَّ ثانية ⇒ يُطلَقُ بينَ الحدِّ والحدِّ + فترةٍ وهامشِ جدولة.
+      assert.ok(
+        idle >= PROGRESS_STEP_MS && idle <= PROGRESS_STEP_MS + 2_500,
+        `خمولٌ ${idle} ms خارجَ [${PROGRESS_STEP_MS}, ${PROGRESS_STEP_MS + 2_500}]`,
+      );
+      assert.ok(
+        killedAt - endless >= PROGRESS_STEP_MS - 1_000,
+        `قُطِعَ بعدَ ${Math.round(killedAt - endless)} ms من بدءِ endless — قبلَ الحدّ`,
+      );
+      // ‏جهةُ الخادم: ‏`pg_sleep(600)` لا تبقى — `client_connection_check_interval` (‏1 ث) يُنهيها بعدَ قتلِ psql.
+      const freed = await until(async () => {
+        const st = await serverState(target.name);
+        return st.restoreSessions === 0 && st.lockHolders === 0;
+      }, 5_000);
+      assert.ok(
+        freed,
+        `خلفيّةُ العبارةِ الطويلةِ باقية: ${JSON.stringify(await serverState(target.name))}`,
+      );
+      assert.equal(await l78TargetImage(target.pool), before, 'الهدفُ تغيّرَ بلا COMMIT');
+    } finally {
+      await mon.query(
+        `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND application_name = 'xuux-restore'`,
+        [target.name],
+      );
+      await mon.end();
+      await target.drop();
+      await fixture.cleanup();
     }
   },
 );

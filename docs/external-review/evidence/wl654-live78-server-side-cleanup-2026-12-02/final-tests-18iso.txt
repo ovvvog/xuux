@@ -1,0 +1,8 @@
+restore-session-timeouts 107s # pass 10 # fail 0 # skipped 0 
+restore-stall 121s # pass 4 # fail 0 # skipped 0 
+restore-admin-partition 81s # pass 5 # fail 0 # skipped 0 
+restore-target-ownership 20s # pass 5 # fail 0 # skipped 0 
+restore-tmp-hygiene 25s # pass 8 # fail 0 # skipped 0 
+backup-restore 114s # pass 81 # fail 0 # skipped 0 
+restore-atomicity 39s # pass 9 # fail 0 # skipped 0 
+DONE
