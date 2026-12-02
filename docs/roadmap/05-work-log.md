@@ -1,3 +1,18 @@
+### [2026-12-02] — WL-659 — **`LIVE-78/DIGEST-COVERAGE`: بصمةُ المحتوى بالإصدار 2 تضمُّ البنية؛ الباقي توقيعُ البيانِ وحدَه**
+
+- **المنفِّذ:** Perplexity Computer (‏Claude Opus 5.5) بتفويضِ المالكِ الشامل وتوجيهِ 2026-12-02 (‏رابعاً). مراجعةُ المنفِّذِ نفسِه لا تُحسَب، ولا مراجعةَ من عائلةٍ أخرى متاحة.
+- **المسار والخطوة:** فرعُ `wl-659-digest-coverage-v2` مكدَّسٌ فوقَ `wl-658-live78-cost-acceptance`. `main@a5af34f5` و`#545` لم يُمسّا؛ لا هجرةَ ولا نشر.
+- **الحالةُ بعدَ العمل:** 🟡 في طلبٍ إلى فرعِ التكامل.
+- **ما تمَّ فعلاً:**
+  1. **القرار** (‏`docs/decisions/WL-659-digest-coverage-v2.md`): الفئاتُ البنيويّةُ الإحدى عشرةَ في البصمة، والإصدارُ الرئيسيُّ للخادمِ مختوم، والإصدار 1 مقروءٌ بنطاقِه، والملكيّةُ والصلاحيّاتُ والكائناتُ الكبيرةُ خارجَ النطاقِ تصميماً.
+  2. **التنفيذ:** `scripts/backup.mjs` (‏`STRUCTURE_SQL`، `computeStructure`، `digestScope`، المتحقِّقُ والمقارنةُ للإصدار 2)؛ `scripts/restore.mjs` (‏الحسابُ بإصدارِ البيان).
+  3. **عيبانِ ظهرا في القياسِ وأُصلِحا قبلَ الطلب:** جلسةُ الاستعادةِ تُرسلُ المعاملاتِ نصوصاً فمعاملُ المصفوفةِ كانَ يُسقِطُها (‏`22P02`) — صارَ اسمُ المخطّطِ نصّاً؛ والجدولُ المرحليُّ للدفترِ يلتقطُ قوادحَ السياجِ وسياساتِه فكانَ يُختَمُ ويغيبُ بعدَ الاستعادة — صارَ مستثنى بالمفتاحِ في كلِّ فئة.
+- **الأدلّة:** `tests/persistence/backup-restore.test.mjs` 86/86 على PG18؛ ستُّ طفراتٍ يُسقِطُ كلٌّ منها اختباراً (‏`docs/external-review/evidence/wl659-digest-coverage-2026-12-02/mutations.txt`)؛ PG17.12 وPG18 (‏`pg17-cross-major.txt`): التمثيلُ متطابق، و17→17 متحقَّق، و17→18 رفضٌ مُسمّى.
+- **ما لم يتمَّ ولماذا:** توقيعُ البيان — حفظُ المفتاحِ ومَن يوقّعُ ومخزنُ التسلسلِ للمالك (‏جذرُ الثقة)؛ والحكمُ المستقلّ.
+- **الديون:** `LIVE-78/DIGEST-COVERAGE` يبقى `C` بسببٍ مضيَّقٍ إلى التوقيعِ وحدَه؛ لا تغيّرَ في العدد. `RISK-0054 = NO-GO`.
+- **الملفات المتأثرة:** `scripts/backup.mjs`، `scripts/restore.mjs`، `tests/persistence/backup-restore.test.mjs`، `docs/decisions/WL-659-digest-coverage-v2.md`، `docs/external-review/evidence/wl659-digest-coverage-2026-12-02/mutations.txt`، `docs/external-review/evidence/wl659-digest-coverage-2026-12-02/pg17-cross-major.txt`، `docs/RECOVERY.md`، `docs/roadmap/06-debt-register.md`، `docs/roadmap/05-work-log.md`، `PROJECT_STATUS.md`، `docs/HANDOFF.md`، `docs/roadmap/UNIFIED_DEBT_REGISTER.md`.
+- **الـcommit:** يُسجَّلُ في الطلب.
+- **الأثر:** عبثٌ بنيويٌّ بعدَ الاستعادةِ لم يعدْ يمرُّ `[CONTENT_VERIFIED]`؛ ما بقيَ في الدَّينِ يخصُّ المالكَ وحدَه.
 ### [2026-12-02] — WL-658 — **`LIVE-78` و`LIVE-78/CONTENT-INTEGRITY`: قبولُ الكلفةِ المقيسةِ قرارٌ تشغيليٌّ بالتفويض، ومن `C` إلى `D`**
 
 - **المنفِّذ:** Perplexity Computer (‏Claude Opus 5.5) بتفويضِ المالكِ الشامل وتوجيهِ 2026-12-02 (‏رابعاً). لا مراجعةَ من عائلةٍ أخرى متاحة.

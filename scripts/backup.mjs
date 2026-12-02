@@ -244,18 +244,23 @@ function sha256File(value) {
 // بترتيبِ التخزينِ ولا بالفهارسِ ولا بـcollation، والذاكرةُ لكلِّ دلوٍ ‎N×32/256‎ بايتاً. ولكلِّ جدولٍ
 // توقيعُ أعمدتِه (‏الاسم، `format_type`، NOT NULL) بترتيبِها — فنصُّ الصفِّ يُفسَّرُ بنوعِه.
 //
-// **النطاقُ المعلَن (‏`scope`):** جداولُ `state` العاديّةُ (‏relkind r) عدا `__backup_schema_migrations_*`،
-// ومتسلسلاتُ `state` (‏وجودٌ وتقدّمٌ لا مساواة — خارجَ MVCC، انظر `sequenceRegression`)، وصفوفُ دفترِ الهجراتِ بأعمدتِه الخمسة.
-// **خارجَه — لا تُثبتُ البصمةُ سلامتَه:** القيودُ والفهارسُ والقوادحُ والسياساتُ والدوالُّ والعروضُ والأنواع
-// (‏البنيةُ عدا توقيعِ الأعمدة)، والمالكون والصلاحيّاتُ والأدوار (‏الاستعادةُ `--no-owner --no-privileges`)،
-// والتعليقات، والإحصاءات، والكائناتُ الكبيرة، والمخطّطاتُ الأخرى ومنها `fence`، و`log_cnt`. (‏دَينُ
-// ‏`LIVE-78/DIGEST-COVERAGE`.)
+// **النطاقُ المعلَن (‏`scope`):** الإصدار 1 (‏`WL-606`): جداولُ `state` العاديّةُ (‏relkind r) عدا
+// ‏`__backup_schema_migrations_*`، ومتسلسلاتُ `state` (‏وجودٌ وتقدّمٌ لا مساواة — خارجَ MVCC، انظر
+// ‏`sequenceRegression`)، وصفوفُ دفترِ الهجراتِ بأعمدتِه الخمسة. الإصدار 2 (‏`WL-659`) يضيفُ `structure`:
+// إحدى عشرةَ فئةً بنيويّةً في `state` (‏`STRUCTURE_SQL`: العلاقات، الأعمدة، القيود، الفهارس، القوادح،
+// السياسات، الدوالّ، العروض، الأنواع، تعريفاتُ المتسلسلات، التعليقات) لكلِّ كائنٍ تجزئتُه ولكلِّ فئةٍ
+// بصمتُها، مع الإصدارِ الرئيسيِّ للخادم (‏اختلافُه رفضٌ مُسمّى — تمثيلُ `pg_get_*def` يتبعُ الإصدار).
+// **خارجَه — لا تُثبتُ البصمةُ سلامتَه:** المالكون والصلاحيّاتُ والأدوار (‏الاستعادةُ `--no-owner
+// --no-privileges`)، والكائناتُ الكبيرةُ وقوادحُ الأحداثِ والامتدادات، والمخطّطاتُ الأخرى ومنها `fence`،
+// والإحصاءاتُ و`log_cnt`، وأصالةُ البيان (‏`DIGEST_SCOPE_V2.notCovered`).
 //
 // **ليست توقيعاً:** البيانُ غيرُ موقَّع؛ مَن يكتبُ الأرشيفَ والبيانَ معاً يزوّرُهما. ما تضمنُه: أنّ
 // المستعادَ يطابقُ اللقطةَ التي نُسخت (‏ضمنَ النطاق)، لا أنَّ الأرشيفَ أصيل.
 
 export const CONTENT_DIGEST_FORMAT = 'xuux.content-digest';
-export const CONTENT_DIGEST_VERSION = 1;
+export const CONTENT_DIGEST_VERSION = 2;
+/** إصداراتُ البصمةِ المقروءة: 1 (‏`WL-606`، بلا بنية) و2 (‏`WL-659`، ومعها `structure`). */
+export const CONTENT_DIGEST_VERSIONS = Object.freeze([1, 2]);
 
 /** إعداداتٌ تُثبَّتُ محلّيّاً للمعاملةِ قبلَ أيِّ حساب: كلُّها تغيّرُ نصَّ قيمٍ قد تكونُ في `state`. */
 export const DIGEST_SETTINGS = Object.freeze({
@@ -268,7 +273,7 @@ export const DIGEST_SETTINGS = Object.freeze({
   lc_monetary: 'C',
 });
 
-const DIGEST_SCOPE = Object.freeze({
+const DIGEST_SCOPE_V1 = Object.freeze({
   tables: 'state.* relkind r, excluding __backup_schema_migrations_*',
   sequences:
     'state.* relkind S: presence and monotonic progress (restored next value not behind the snapshot read); not equality — sequences are non-transactional',
@@ -281,6 +286,133 @@ const DIGEST_SCOPE = Object.freeze({
     'sequence log_cnt',
   ],
 });
+
+// ‏`WL-659` (‏`LIVE-78/DIGEST-COVERAGE`): الإصدارُ 2 يضمُّ بنيةَ `state` بالفئاتِ التي قاسَ `WL-608` أنّها
+// تعبرُ النسخَ والاستعادةَ متطابقةً بتمثيلٍ حتميّ (‏أسماءٌ لا OIDs، نصوصُ `pg_get_*def` بـ`search_path=''`).
+// وما تُسقطُه الاستعادةُ تصميماً (‏`--no-owner --no-privileges`، `--schema`) خارجَه ومُعلَنٌ في `notCovered`.
+const DIGEST_SCOPE_V2 = Object.freeze({
+  tables: DIGEST_SCOPE_V1.tables,
+  sequences: DIGEST_SCOPE_V1.sequences,
+  ledger: DIGEST_SCOPE_V1.ledger,
+  structure:
+    'state schema: relations, columns, constraints (except NOT NULL rows), indexes, triggers (non-internal), policies, routines, views, enum/domain types, sequence definitions, comments — per object sha256(canonicalJson(v)); same server major only',
+  notCovered: [
+    'owners, privileges, default privileges, roles (restore is --no-owner --no-privileges; roles are cluster-wide)',
+    'large objects, event triggers, extensions (outside --schema)',
+    'schemas other than state (including fence) and the structure of public.schema_migrations',
+    'statistics, sequence log_cnt, routine behaviour beyond its definition text',
+    'structure across server majors (pg_get_*def text may differ): verified only when source and target majors are equal',
+    'authenticity: the manifest is unsigned',
+  ],
+});
+
+/**
+ * النطاقُ المعلَنُ لإصدارِ بصمة (‏نسخةٌ عميقة).
+ * @param {number} version
+ * @returns {Record<string, unknown>}
+ */
+export function digestScope(version) {
+  return JSON.parse(JSON.stringify(version === 1 ? DIGEST_SCOPE_V1 : DIGEST_SCOPE_V2));
+}
+
+/**
+ * ‏`WL-659`: استعلامُ كلِّ فئةٍ بنيويّةٍ في `state` (‏`$1` = اسمُ المخطّطِ نصّاً: جلسةُ الاستعادةِ تُرسلُ المعاملاتِ نصوصاً فلا مصفوفات). منقولٌ من نموذجِ `WL-608`
+ * ‏(‏`tests/helpers/pg.mjs` ‏`COVERAGE_SQL`) للفئاتِ التي `roundTrip: 'equal'` عدا `fenceRows`.
+ * @type {Readonly<Record<string, string>>}
+ */
+export const STRUCTURE_SQL = Object.freeze({
+  relations: `SELECT n.nspname || '.' || c.relname AS k, jsonb_build_array(c.relkind, c.relpersistence, c.relrowsecurity,
+      c.relforcerowsecurity, c.relreplident, coalesce(c.reloptions, '{}')) AS v
+    FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+   WHERE n.nspname = $1 AND c.relkind IN ('r','p','v','m','f','S','c') AND c.relname !~ '^__backup_schema_migrations_'`,
+  columns: `SELECT n.nspname || '.' || c.relname || '.' || a.attname AS k, jsonb_build_array(row_number() OVER (PARTITION BY a.attrelid ORDER BY a.attnum), pg_catalog.format_type(a.atttypid, a.atttypmod),
+      a.attnotnull, pg_catalog.pg_get_expr(d.adbin, d.adrelid), a.attidentity, a.attgenerated, a.attcollation::regcollation::text) AS v
+    FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_class c ON c.oid = a.attrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+    LEFT JOIN pg_catalog.pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+   WHERE n.nspname = $1 AND c.relkind IN ('r','p','v','m','f','c') AND a.attnum > 0 AND NOT a.attisdropped
+     AND c.relname !~ '^__backup_schema_migrations_'`,
+  constraints: `SELECT coalesce(c.conrelid::regclass::text, c.contypid::regtype::text) || ':' || c.conname AS k,
+      jsonb_build_array(c.contype, pg_catalog.pg_get_constraintdef(c.oid, true), c.condeferrable, c.condeferred, c.convalidated) AS v
+    FROM pg_catalog.pg_constraint c JOIN pg_catalog.pg_namespace n ON n.oid = c.connamespace
+   WHERE n.nspname = $1 AND c.contype <> 'n' AND coalesce(c.conrelid::regclass::text, '') !~ '__backup_schema_migrations_'`,
+  indexes: `SELECT x.indexrelid::regclass::text AS k, jsonb_build_array(pg_catalog.pg_get_indexdef(x.indexrelid), x.indisunique, x.indisprimary, x.indisvalid) AS v
+    FROM pg_catalog.pg_index x JOIN pg_catalog.pg_class c ON c.oid = x.indrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+   WHERE n.nspname = $1 AND c.relname !~ '^__backup_schema_migrations_'`,
+  triggers: `SELECT t.tgrelid::regclass::text || ':' || t.tgname AS k, jsonb_build_array(pg_catalog.pg_get_triggerdef(t.oid, true), t.tgenabled) AS v
+    FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+   WHERE n.nspname = $1 AND NOT t.tgisinternal`,
+  policies: `SELECT p.polrelid::regclass::text || ':' || p.polname AS k, jsonb_build_array(p.polcmd, p.polpermissive,
+      (SELECT coalesce(jsonb_agg(CASE WHEN r = 0 THEN 'PUBLIC' ELSE pg_catalog.pg_get_userbyid(r)::text END ORDER BY 1), '[]') FROM unnest(p.polroles) r),
+      pg_catalog.pg_get_expr(p.polqual, p.polrelid), pg_catalog.pg_get_expr(p.polwithcheck, p.polrelid)) AS v
+    FROM pg_catalog.pg_policy p JOIN pg_catalog.pg_class c ON c.oid = p.polrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+   WHERE n.nspname = $1`,
+  routines: `SELECT p.oid::regprocedure::text AS k, jsonb_build_array(p.prokind, l.lanname, p.provolatile, p.prosecdef, p.proleakproof,
+      p.proisstrict, p.proparallel, coalesce(p.proconfig, '{}'),
+      CASE WHEN p.prokind IN ('f','p') THEN md5(pg_catalog.pg_get_functiondef(p.oid)) END) AS v
+    FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace JOIN pg_catalog.pg_language l ON l.oid = p.prolang
+   WHERE n.nspname = $1`,
+  views: `SELECT c.oid::regclass::text AS k, jsonb_build_array(c.relkind, md5(pg_catalog.pg_get_viewdef(c.oid, true))) AS v
+    FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+   WHERE n.nspname = $1 AND c.relkind IN ('v','m')`,
+  types: `SELECT t.oid::regtype::text AS k, jsonb_build_array(t.typtype,
+      CASE WHEN t.typtype = 'e' THEN (SELECT jsonb_agg(e.enumlabel ORDER BY e.enumsortorder) FROM pg_catalog.pg_enum e WHERE e.enumtypid = t.oid) END,
+      CASE WHEN t.typtype = 'd' THEN jsonb_build_array(pg_catalog.format_type(t.typbasetype, t.typtypmod), t.typnotnull, t.typdefault) END) AS v
+    FROM pg_catalog.pg_type t JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace
+   WHERE n.nspname = $1 AND t.typtype IN ('e','d')`,
+  sequenceDefs: `SELECT s.seqrelid::regclass::text AS k, jsonb_build_array(pg_catalog.format_type(s.seqtypid, NULL), s.seqstart::text, s.seqincrement::text,
+      s.seqmax::text, s.seqmin::text, s.seqcache::text, s.seqcycle,
+      (SELECT d.refobjid::regclass::text || '.' || a.attname FROM pg_catalog.pg_depend d JOIN pg_catalog.pg_attribute a ON a.attrelid = d.refobjid AND a.attnum = d.refobjsubid
+        WHERE d.classid = 'pg_class'::regclass AND d.objid = s.seqrelid AND d.deptype IN ('a','i') AND d.refclassid = 'pg_class'::regclass LIMIT 1)) AS v
+    FROM pg_catalog.pg_sequence s JOIN pg_catalog.pg_class c ON c.oid = s.seqrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+   WHERE n.nspname = $1`,
+  comments: `SELECT d.classoid::regclass::text || ':' || coalesce(
+        CASE d.classoid WHEN 'pg_class'::regclass THEN d.objoid::regclass::text WHEN 'pg_proc'::regclass THEN d.objoid::regprocedure::text
+                        WHEN 'pg_namespace'::regclass THEN (SELECT nspname FROM pg_catalog.pg_namespace WHERE oid = d.objoid)::text
+                        WHEN 'pg_type'::regclass THEN d.objoid::regtype::text END, '?') || ':' || d.objsubid AS k, to_jsonb(d.description) AS v
+    FROM pg_catalog.pg_description d
+   WHERE (d.classoid = 'pg_class'::regclass AND d.objoid IN (SELECT c.oid FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname !~ '^__backup_schema_migrations_'))
+      OR (d.classoid = 'pg_proc'::regclass AND d.objoid IN (SELECT p.oid FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = $1))
+      OR (d.classoid = 'pg_namespace'::regclass AND d.objoid IN (SELECT oid FROM pg_catalog.pg_namespace WHERE nspname = $1))
+      OR (d.classoid = 'pg_type'::regclass AND d.objoid IN (SELECT t.oid FROM pg_catalog.pg_type t JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname = $1))`,
+});
+
+const STAGING_KEY = /__backup_schema_migrations_[0-9a-f]{12}/;
+
+/**
+ * بنيةُ `state` لكلِّ فئة: `{ objects: { مفتاح: sha256(canonicalJson(v)) }, sha256 }` والإصدارُ الرئيسيُّ للخادم.
+ * @param {import('pg').PoolClient | import('pg').Client} client
+ * @returns {Promise<NonNullable<ContentDigest['structure']>>}
+ */
+async function computeStructure(client) {
+  const major = Number(
+    (await client.query(`SELECT pg_catalog.current_setting('server_version_num') AS v`)).rows[0]?.[
+      'v'
+    ],
+  );
+  /** @type {NonNullable<ContentDigest['structure']>['categories']} */
+  const categories = {};
+  for (const [name, sql] of Object.entries(STRUCTURE_SQL)) {
+    const rows = (await client.query(sql, [STATE_SCHEMA])).rows;
+    /** @type {Record<string, string>} */
+    const objects = {};
+    for (const row of rows) {
+      const key = String(row['k']);
+      // الجدولُ المرحليُّ للدفترِ (‏وما يلحقُه من قوادحِ السياجِ وسياساتِه وفهارسِه) ليس من الحال:
+      // لا يُصدَّرُ إلى الأرشيف (‏`WL-594`) فلا يُختَمُ في أيِّ فئة.
+      if (STAGING_KEY.test(key)) continue;
+      if (key in objects) throw new Error(`بنيةُ ${name}: مفتاحٌ مكرَّر ${key}`);
+      objects[key] = crypto
+        .createHash('sha256')
+        .update(canonicalJson(row['v']), 'utf8')
+        .digest('hex');
+    }
+    categories[name] = {
+      objects,
+      sha256: crypto.createHash('sha256').update(canonicalJson(objects), 'utf8').digest('hex'),
+    };
+  }
+  return { serverMajor: Math.floor(major / 10000), categories };
+}
 
 const DIGEST_ROW_RULE =
   'row=sha256(convert_to(record_out(row),UTF8)); bucket=get_byte(row,0); bucketHash=sha256(concat rows ORDER BY bytea); table=sha256(concat(byte(bucket)||bucketHash) ORDER BY bucket)';
@@ -307,6 +439,7 @@ export function canonicalJson(value) {
  * @property {Record<string, { columns: Array<[string, string, boolean]>, rows: string, sha256: string }>} tables
  * @property {Record<string, { lastValue: string, isCalled: boolean, increment: string }>} sequences
  * @property {{ rows: string, sha256: string }} ledger
+ * @property {{ serverMajor: number, categories: Record<string, { objects: Record<string, string>, sha256: string }> }} [structure] منذُ الإصدار 2 (‏`WL-659`).
  * @property {string} sha256 بصمةُ `canonicalJson` لكلِّ ما سبق.
  */
 
@@ -323,9 +456,14 @@ function digestBodySha256(body) {
  * المُصدَّرة، وفي الاستعادةِ معاملةُ قراءةٍ `REPEATABLE READ`. الإعداداتُ محلّيّةٌ للمعاملة فلا تتسرّب.
  * @param {import('pg').PoolClient | import('pg').Client} client
  * @param {string} ledgerRelation علاقةُ الدفترِ مقتبَسةً (‏`public."schema_migrations"` أو الجدولُ المرحليّ).
+ * @param {{ version?: number }} [options] الإصدار (‏الافتراضيُّ الحاليّ؛ والاستعادةُ تحسبُ بإصدارِ البيان).
  * @returns {Promise<ContentDigest>}
  */
-export async function computeContentDigest(client, ledgerRelation) {
+export async function computeContentDigest(client, ledgerRelation, options = {}) {
+  const version = options.version ?? CONTENT_DIGEST_VERSION;
+  if (!CONTENT_DIGEST_VERSIONS.includes(version)) {
+    throw new Error(`إصدارُ بصمةٍ غيرُ مدعوم: ${String(version)}`);
+  }
   for (const [name, value] of Object.entries(DIGEST_SETTINGS)) {
     await client.query('SELECT pg_catalog.set_config($1, $2, true)', [name, value]);
   }
@@ -412,13 +550,14 @@ export async function computeContentDigest(client, ledgerRelation) {
   /** @type {Omit<ContentDigest, 'sha256'>} */
   const body = {
     format: CONTENT_DIGEST_FORMAT,
-    version: CONTENT_DIGEST_VERSION,
+    version,
     canonicalization: { settings: { ...DIGEST_SETTINGS }, row: DIGEST_ROW_RULE },
-    scope: /** @type {Record<string, unknown>} */ (JSON.parse(JSON.stringify(DIGEST_SCOPE))),
+    scope: digestScope(version),
     tables,
     sequences,
     ledger: { rows: String(led?.['rows']), sha256: String(led?.['sha']) },
   };
+  if (version >= 2) body.structure = await computeStructure(client);
   return { ...body, sha256: digestBodySha256(body) };
 }
 
@@ -435,10 +574,13 @@ export function validateContentDigest(raw) {
     new BackupError(BACKUP_ERRORS.DIGEST_INVALID, `بصمةُ المحتوى في البيان تالفة: ${why}.`);
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw invalid('ليست كائناً');
   const d = /** @type {Record<string, unknown>} */ (raw);
-  if (d['format'] !== CONTENT_DIGEST_FORMAT || d['version'] !== CONTENT_DIGEST_VERSION) {
+  if (
+    d['format'] !== CONTENT_DIGEST_FORMAT ||
+    !CONTENT_DIGEST_VERSIONS.includes(/** @type {number} */ (d['version']))
+  ) {
     throw new BackupError(
       BACKUP_ERRORS.DIGEST_UNSUPPORTED,
-      `صيغةُ بصمةِ المحتوى ${JSON.stringify(d['format'])} بالإصدار ${JSON.stringify(d['version'])} غيرُ مدعومة (‏المدعوم ${CONTENT_DIGEST_FORMAT} v${CONTENT_DIGEST_VERSION}) — لا تحقّقَ ممكن، فلا استعادة.`,
+      `صيغةُ بصمةِ المحتوى ${JSON.stringify(d['format'])} بالإصدار ${JSON.stringify(d['version'])} غيرُ مدعومة (‏المدعوم ${CONTENT_DIGEST_FORMAT} v${CONTENT_DIGEST_VERSIONS.join('/v')}) — لا تحقّقَ ممكن، فلا استعادة.`,
     );
   }
   const hex = (/** @type {unknown} */ v) => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v);
@@ -481,6 +623,30 @@ export function validateContentDigest(raw) {
   }
   const ledger = /** @type {Record<string, unknown>} */ (d['ledger']);
   if (!hex(ledger['sha256']) || !count(ledger['rows'])) throw invalid('مُدخلةُ الدفتر');
+  if (d['version'] === 1 && d['structure'] !== undefined) throw invalid('بنيةٌ في الإصدار 1');
+  if (d['version'] === 2) {
+    const st = /** @type {Record<string, any>} */ (d['structure']);
+    if (!isObj(st) || !Number.isInteger(st['serverMajor']) || !isObj(st['categories'])) {
+      throw invalid('البنيةُ ناقصة');
+    }
+    const cats = /** @type {Record<string, any>} */ (st['categories']);
+    const want = Object.keys(STRUCTURE_SQL).sort();
+    if (canonicalJson(Object.keys(cats).sort()) !== canonicalJson(want)) {
+      throw invalid('فئاتُ البنيةِ لا تطابقُ الإصدار 2');
+    }
+    for (const [name, c] of Object.entries(cats)) {
+      if (!isObj(c) || !hex(c.sha256) || !isObj(c.objects)) throw invalid(`فئةُ البنية ${name}`);
+      for (const v of Object.values(/** @type {Record<string, unknown>} */ (c.objects))) {
+        if (!hex(v)) throw invalid(`كائنٌ في فئةِ البنية ${name}`);
+      }
+      if (
+        crypto.createHash('sha256').update(canonicalJson(c.objects), 'utf8').digest('hex') !==
+        c.sha256
+      ) {
+        throw invalid(`بصمةُ فئةِ البنية ${name} لا تطابقُ كائناتِها`);
+      }
+    }
+  }
   const { sha256: claimed, ...body } = d;
   if (digestBodySha256(/** @type {Omit<ContentDigest, 'sha256'>} */ (body)) !== claimed) {
     throw invalid('البصمةُ العليا لا تطابقُ محتواها');
@@ -526,6 +692,29 @@ export function contentDigestDifferences(expected, actual) {
     }
   }
   if (canonicalJson(expected.ledger) !== canonicalJson(actual.ledger)) out.push('ledger');
+  if (expected.version !== actual.version) out.push('version');
+  else if (expected.structure !== undefined || actual.structure !== undefined) {
+    const es = expected.structure;
+    const as = actual.structure;
+    if (es === undefined || as === undefined) out.push('structure: غائبةٌ من أحدِ الطرفَين');
+    else if (es.serverMajor !== as.serverMajor) {
+      // ‏`WL-659`: نصوصُ `pg_get_*def` قد تختلفُ بينَ الإصداراتِ الرئيسيّة — فلا مقارنةَ تُعلَنُ تطابقاً
+      // ولا مخالفةً كاذبة: فرقٌ مُسمّى يرفضُ (‏فشلٌ مغلق)، والمشغِّلُ يستعيدُ على الإصدارِ نفسِه.
+      out.push(
+        `structure: الإصدارُ الرئيسيُّ للخادم ${es.serverMajor} في النسخة و${as.serverMajor} في الهدف`,
+      );
+    } else {
+      for (const cat of new Set([...Object.keys(es.categories), ...Object.keys(as.categories)])) {
+        const ea = es.categories[cat]?.objects ?? {};
+        const eb = as.categories[cat]?.objects ?? {};
+        for (const k of new Set([...Object.keys(ea), ...Object.keys(eb)])) {
+          if (!(k in ea)) out.push(`structure ${cat} ${k}: غيرُ موجودٍ في النسخة`);
+          else if (!(k in eb)) out.push(`structure ${cat} ${k}: غائبٌ عن المستعاد`);
+          else if (ea[k] !== eb[k]) out.push(`structure ${cat} ${k}: مختلف`);
+        }
+      }
+    }
+  }
   if (
     canonicalJson(expected.canonicalization) !== canonicalJson(actual.canonicalization) ||
     canonicalJson(expected.scope) !== canonicalJson(actual.scope)

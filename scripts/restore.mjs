@@ -1325,6 +1325,8 @@ async function restoreInOneTransaction(options, targetUrl, verified, tools) {
         actual = await computeContentDigest(
           /** @type {any} */ (session),
           `public.${quoteIdent(MIGRATION_LEDGER)}`,
+          // ‏`WL-659`: بإصدارِ البيان — نسخةُ الإصدار 1 تُتحقَّقُ بنطاقِها، بلا بنية.
+          { version: manifest.contentDigest.version },
         );
       } catch (error) {
         throw new RestoreError(
