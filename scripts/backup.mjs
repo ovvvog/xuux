@@ -47,6 +47,7 @@ export const BACKUP_ERRORS = Object.freeze({
   DIGEST_FAILED: 'BACKUP_DIGEST_FAILED',
   DIGEST_INVALID: 'BACKUP_DIGEST_INVALID',
   DIGEST_UNSUPPORTED: 'BACKUP_DIGEST_UNSUPPORTED',
+  STRUCTURE_CHANGED: 'BACKUP_STRUCTURE_CHANGED',
 });
 
 /** خطأ مسمّى كي تميّز الأتمتة سبب الفشل من نصه العربي. */
@@ -301,7 +302,10 @@ const DIGEST_SCOPE_V2 = Object.freeze({
     'large objects, event triggers, extensions (outside --schema)',
     'schemas other than state (including fence) and the structure of public.schema_migrations',
     'statistics, sequence log_cnt, routine behaviour beyond its definition text',
-    'structure across server majors (pg_get_*def text may differ): verified only when source and target majors are equal',
+    'structure across server majors (pg_get_*def text may differ): restore refuses before touching the target unless --allow-cross-major-structure, which verifies data only and reports RESTORE_STRUCTURE_UNVERIFIED',
+    'comments on constraints, triggers, policies and domain constraints (only relations, columns, routines, types, schema)',
+    'partition keys and partition bounds beyond relkind',
+    'extension member objects (excluded only via their schema, not pg_depend)',
     'authenticity: the manifest is unsigned',
   ],
 });
@@ -414,6 +418,63 @@ async function computeStructure(client) {
   return { serverMajor: Math.floor(major / 10000), categories };
 }
 
+/**
+ * يُثبِّتُ `DIGEST_SETTINGS` محلّيّاً للمعاملةِ المفتوحةِ ويتحقّقُ أنّها سرَت (‏فشلٌ مغلق).
+ * @param {import('pg').PoolClient | import('pg').Client} client
+ * @returns {Promise<void>}
+ */
+async function applyDigestSettings(client) {
+  for (const [name, value] of Object.entries(DIGEST_SETTINGS)) {
+    await client.query('SELECT pg_catalog.set_config($1, $2, true)', [name, value]);
+  }
+  // ‏`set_config(…, true)` خارجَ معاملةٍ يسري على عبارتِه وحدَها، فتُحسَبُ البصمةُ بإعداداتِ الجلسة
+  // (‏مقيسٌ بطفرة: `format_type` تغيّرَ لكلِّ جدول). فشلٌ مغلق: الإعداداتُ تُقرأُ وتُطابَقُ قبلَ أيِّ حساب.
+  for (const [name, value] of Object.entries(DIGEST_SETTINGS)) {
+    const got = (await client.query('SELECT pg_catalog.current_setting($1) AS v', [name]))
+      .rows[0]?.['v'];
+    if (got !== value && !(name === 'search_path' && got === '""')) {
+      throw new Error(
+        `إعدادُ البصمة ${name} لم يسرِ (‏${String(got)} بدلَ ${value}) — البصمةُ تُحسَبُ داخلَ معاملةٍ وحدَها.`,
+      );
+    }
+  }
+}
+
+/**
+ * ‏`WL-660`: يُعيدُ حسابَ البنيةِ على وصلةٍ جديدةٍ في معاملةِ قراءةٍ ويُسمّي الفئاتِ المختلفةَ عن `structure`.
+ * @param {import('pg').Pool} pool
+ * @param {NonNullable<ContentDigest['structure']>} structure
+ * @returns {Promise<string[]>}
+ */
+async function structureChangedSince(pool, structure) {
+  const client = await pool.connect();
+  /** @type {Error | undefined} */
+  let broken;
+  try {
+    await client.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    await applyDigestSettings(client);
+    const now = await computeStructure(client);
+    const out = [];
+    if (now.serverMajor !== structure.serverMajor) out.push('serverMajor');
+    for (const cat of new Set([
+      ...Object.keys(structure.categories),
+      ...Object.keys(now.categories),
+    ])) {
+      if (structure.categories[cat]?.sha256 !== now.categories[cat]?.sha256) out.push(cat);
+    }
+    return out;
+  } catch (error) {
+    broken = error instanceof Error ? error : new Error(String(error));
+    throw new BackupError(
+      BACKUP_ERRORS.DIGEST_FAILED,
+      `تعذّرَت إعادةُ قراءةِ البنيةِ بعدَ النسخ: ${broken.message} — لا نسخةَ تُكتَب.`,
+    );
+  } finally {
+    await client.query('ROLLBACK').catch(() => undefined);
+    client.release(broken);
+  }
+}
+
 const DIGEST_ROW_RULE =
   'row=sha256(convert_to(record_out(row),UTF8)); bucket=get_byte(row,0); bucketHash=sha256(concat rows ORDER BY bytea); table=sha256(concat(byte(bucket)||bucketHash) ORDER BY bucket)';
 
@@ -464,20 +525,7 @@ export async function computeContentDigest(client, ledgerRelation, options = {})
   if (!CONTENT_DIGEST_VERSIONS.includes(version)) {
     throw new Error(`إصدارُ بصمةٍ غيرُ مدعوم: ${String(version)}`);
   }
-  for (const [name, value] of Object.entries(DIGEST_SETTINGS)) {
-    await client.query('SELECT pg_catalog.set_config($1, $2, true)', [name, value]);
-  }
-  // ‏`set_config(…, true)` خارجَ معاملةٍ يسري على عبارتِه وحدَها، فتُحسَبُ البصمةُ بإعداداتِ الجلسة
-  // (‏مقيسٌ بطفرة: `format_type` تغيّرَ لكلِّ جدول). فشلٌ مغلق: الإعداداتُ تُقرأُ وتُطابَقُ قبلَ أيِّ حساب.
-  for (const [name, value] of Object.entries(DIGEST_SETTINGS)) {
-    const got = (await client.query('SELECT pg_catalog.current_setting($1) AS v', [name]))
-      .rows[0]?.['v'];
-    if (got !== value && !(name === 'search_path' && got === '""')) {
-      throw new Error(
-        `إعدادُ البصمة ${name} لم يسرِ (‏${String(got)} بدلَ ${value}) — البصمةُ تُحسَبُ داخلَ معاملةٍ وحدَها.`,
-      );
-    }
-  }
+  await applyDigestSettings(client);
   const relations = await client.query(
     `SELECT c.oid::bigint AS oid, c.relname, c.relkind
        FROM pg_catalog.pg_class AS c
@@ -658,9 +706,11 @@ export function validateContentDigest(raw) {
  * فروقُ بصمتَين ضمنَ النطاق — مصفوفةٌ فارغةٌ = تطابق. الأسماءُ وحدَها، بلا قيم.
  * @param {ContentDigest} expected
  * @param {ContentDigest} actual
+ * @param {{ skipStructure?: boolean }} [options] `WL-660`: `skipStructure` يُسقِطُ مقارنةَ البنيةِ وحدَها (‏استعادةٌ
+ *   عبرَ إصدارٍ رئيسيٍّ بإذنٍ صريح)؛ الجداولُ والمتسلسلاتُ والدفترُ والنطاقُ تُقارَنُ كما هي.
  * @returns {string[]}
  */
-export function contentDigestDifferences(expected, actual) {
+export function contentDigestDifferences(expected, actual, options = {}) {
   /** @type {string[]} */
   const out = [];
   const names = (/** @type {Record<string, unknown>} */ o) => Object.keys(o);
@@ -693,7 +743,10 @@ export function contentDigestDifferences(expected, actual) {
   }
   if (canonicalJson(expected.ledger) !== canonicalJson(actual.ledger)) out.push('ledger');
   if (expected.version !== actual.version) out.push('version');
-  else if (expected.structure !== undefined || actual.structure !== undefined) {
+  else if (
+    options.skipStructure !== true &&
+    (expected.structure !== undefined || actual.structure !== undefined)
+  ) {
     const es = expected.structure;
     const as = actual.structure;
     if (es === undefined || as === undefined) out.push('structure: غائبةٌ من أحدِ الطرفَين');
@@ -1016,6 +1069,26 @@ export async function createBackup(dumpPath, databaseUrl) {
     }
     // لا يُبلَغُ هذا إلا والمسارُ ناجح؛ فخطأُ الحذفِ هنا هو الخطأُ الوحيد.
     if (cleanupFailure !== undefined) throw cleanupFailure;
+    // ‏`WL-660`: نصوصُ `pg_get_*def` وتحويلاتُ `::regclass` تقرأُ ذاكرةَ الفهرسِ (‏آخرَ ملتزَم) لا اللقطة، فبنيةٌ
+    // تغيّرت والنسخُ جارٍ تُنتجُ بصمةً لا يطابقُها الأرشيفُ فتُرفَضُ كلُّ استعادةٍ له لاحقاً بلا إنذار. تُعادُ قراءةُ
+    // البنيةِ بعدَ `pg_dump` على وصلةٍ جديدة؛ اختلافُها ⇒ لا بيانَ ويُحذَفُ الأرشيفُ الذي كتبَه هذا النسخُ نفسُه.
+    if (contentDigest?.structure !== undefined) {
+      /** @type {string[]} */
+      let changed;
+      try {
+        changed = await structureChangedSince(pool, contentDigest.structure);
+      } catch (error) {
+        fs.rmSync(dumpPath, { force: true });
+        throw error;
+      }
+      if (changed.length > 0) {
+        fs.rmSync(dumpPath, { force: true });
+        throw new BackupError(
+          BACKUP_ERRORS.STRUCTURE_CHANGED,
+          `تغيّرت بنيةُ ${STATE_SCHEMA} أثناءَ النسخ (${changed.join('، ')}) — لا نسخةَ تُكتَب؛ أعِدِ النسخَ بلا تغييرٍ بنيويٍّ متزامن.`,
+        );
+      }
+    }
     const durationMs = Number((process.hrtime.bigint() - started) / 1_000_000n);
     const manifest = {
       startedAt,

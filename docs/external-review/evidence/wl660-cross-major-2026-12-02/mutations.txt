@@ -1,0 +1,19 @@
+WL-660 — طفراتٌ على الإصلاح (‏2026-12-02، PG18.6، tests/persistence/backup-restore.test.mjs بنمط WL-660|WL-659)
+كلُّ طفرةٍ طُبِّقت وحدَها ثمّ أُرجِعَ الملفُّ من HEAD.
+
+M1 scripts/backup.mjs: تعطيلُ إعادةِ قراءةِ البنيةِ بعدَ pg_dump (if (false))
+   ⇒ يرسبُ «WL-660: تغييرٌ بنيويٌّ مُلتزَمٌ بينَ حسابِ البصمةِ وانتهاءِ pg_dump ⇒ BACKUP_STRUCTURE_CHANGED».
+M2 scripts/restore.mjs: حذفُ الفحصِ قبلَ اللمس (if (false))
+   ⇒ يرسبُ «WL-659: نسخةٌ ببصمةِ الإصدار 1 … والإصدارُ الرئيسيُّ المختلفُ يُرفَضُ» (‏pg_restore نُوديَ).
+M3 scripts/restore.mjs: إعلانُ VERIFIED دائماً بدلَ DATA_ONLY
+   ⇒ يرسبُ «WL-660: --allow-cross-major-structure …» (‏RESTORE_OK طُبِع).
+M4 scripts/restore.mjs: إسكاتُ كلِّ الفروقِ عبرَ الإصدارِ الرئيسيّ (differences.length > 0 && !crossMajor)
+   ⇒ يرسبُ «WL-660: --allow-cross-major-structure …» (‏بصمةُ جدولٍ مُزوَّرةٌ قُبِلت).
+M5 scripts/restore.mjs: skipStructure: true دائماً
+   نجا أوّلاً (‏4/4 أخضر): لا اختبارَ طرفيٌّ كانَ يعبثُ بالبنيةِ في البيانِ مع الإذنِ على الإصدارِ نفسِه.
+   أُضيفَت الحالةُ إلى اختبارِ WL-660 (‏كائنُ columns مُزوَّرٌ والإذنُ على الإصدارِ نفسِه ⇒ RESTORE_CONTENT_MISMATCH structure columns)
+   ⇒ يرسبُ الآن «WL-660: --allow-cross-major-structure …».
+
+النتيجة: 5/5 يُسقِطُ كلٌّ منها اختباراً بعدَ إضافةِ حالةِ M5.
+الملفُّ كاملاً بعدَ الإصلاح: 88 اختباراً، 87 أخضرُ في التشغيلةِ الكاملة و1 (‏WL-614 ARCHIVE-TOCTOU) رسبَ بتداخلٍ من قياسٍ يدويٍّ متزامن
+يكتبُ xuux-restore-* في /tmp نفسِه (‏الاختبارُ يفحصُ المجلّدَ المشترك)؛ أُعيدَ وحدَه 3/3 أخضر بلا تداخل.
