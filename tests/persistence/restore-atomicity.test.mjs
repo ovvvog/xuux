@@ -330,8 +330,21 @@ test(
       const admin = new pg.Client({ connectionString: l78AdminUrl() });
       await admin.connect();
       try {
-        const exists = await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', [fresh]);
-        assert.equal(exists.rowCount, 0, 'بقيت قاعدةُ الهدفِ التي أنشأتها استعادةٌ فاشلة');
+        // ‏`WL-654` (‏مقيس: 2/10 تحتَ `stress-ng --hdd` على الشيفرةِ قبلَ `WL-654`): ‏`DROP DATABASE` تجاوزَ ميزانيّةَ الحذفِ
+        // (‏`RESTORE_DROP_TIMEOUT_MS`، 10 ث) فقالت الأداةُ «تعذّرَ تأكيدُ حذفِها» — صادقة، ومهلةُ العميلِ لا تُلغي `DROP` عندَ
+        // الخادم. حينئذٍ التوكيدُ نفسُه (‏القاعدةُ لا تبقى) بعدَ أن يُتِمَّ الخادمُ العبارة؛ وبلا ذلك التنبيهِ فوراً كما كان.
+        const unconfirmed = /تعذّرَ تأكيدُ حذفِها/u.test(created.stderr);
+        const deadline = Date.now() + (unconfirmed ? 60_000 : 0);
+        let exists = await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', [fresh]);
+        while (exists.rowCount !== 0 && Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 200));
+          exists = await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', [fresh]);
+        }
+        assert.equal(
+          exists.rowCount,
+          0,
+          `بقيت قاعدةُ الهدفِ التي أنشأتها استعادةٌ فاشلة${unconfirmed ? ' (‏بعدَ 60 ث من «تعذّرَ تأكيدُ حذفِها»)' : ''}:\n${created.stderr}`,
+        );
       } finally {
         await admin.query(`DROP DATABASE IF EXISTS "${fresh}"`).catch(() => undefined);
         await admin.end();

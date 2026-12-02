@@ -4,6 +4,7 @@
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import pg from 'pg';
@@ -48,14 +49,47 @@ for (const [signal, code] of /** @type {const} */ ([
 }
 
 /**
+ * ‏`WL-654`: أعضاءُ مجموعةِ العمليّاتِ `pgid` الأحياءُ (‏لا الزومبي) من `/proc` — `pid:comm`. خارجَ Linux قائمةٌ فارغة.
+ * @param {number} pgid
+ * @returns {string[]}
+ */
+export function groupMembers(pgid) {
+  /** @type {string[]} */
+  const out = [];
+  let entries;
+  try {
+    entries = fs.readdirSync('/proc');
+  } catch {
+    return out;
+  }
+  for (const name of entries) {
+    if (!/^\d+$/u.test(name)) continue;
+    let stat;
+    try {
+      stat = fs.readFileSync(`/proc/${name}/stat`, 'utf8');
+    } catch {
+      continue;
+    }
+    const close = stat.lastIndexOf(')');
+    const fields = stat.slice(close + 2).split(' ');
+    if (Number(fields[2]) === pgid && fields[0] !== 'Z') {
+      out.push(`${name}:${stat.slice(stat.indexOf('(') + 1, close)}`);
+    }
+  }
+  return out;
+}
+
+/**
  * @param {string[]} args
  * @param {Record<string, string>} env
  * @param {number} [deadlineMs]
  */
 export function runCli(args, env, deadlineMs = CLI_DEADLINE_MS) {
   // ‏مجموعةُ عمليّاتٍ مستقلّة (‏مراجعةُ A، F7): عندَ الحدِّ يُقتَلُ psql و`pg_restore` المُغلَّفُ معها، لا الأداةُ وحدَها.
+  // ‏`WL-654`: ‏`TMPDIR` خاصٌّ بكلِّ تشغيلةٍ (‏ما لم يُمرَّر) ليُرى ما تركته الأداةُ من مجلّداتِ `xuux-restore-*` هي وحدَها.
+  const tmp = env['TMPDIR'] ?? fs.mkdtempSync(path.join(os.tmpdir(), 'xuux-wl654-cli-'));
   const child = spawn(process.execPath, [CLI, ...args], {
-    env: { ...process.env, ...env },
+    env: { ...process.env, ...env, TMPDIR: tmp },
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: true,
   });
@@ -78,9 +112,13 @@ export function runCli(args, env, deadlineMs = CLI_DEADLINE_MS) {
     stderr += c;
   });
   const started = Date.now();
-  /** @type {Promise<{ code: number | null, stdout: string, stderr: string, ms: number, hung: boolean }>} */
+  /** @type {Promise<{ code: number | null, stdout: string, stderr: string, ms: number, hung: boolean, leftover: string[], tmpLeft: string[] }>} */
   return new Promise((resolve, reject) => {
     let hung = false;
+    /** @type {string[]} */
+    let leftover = [];
+    /** @type {string[]} */
+    let tmpLeft = [];
     const timer = setTimeout(() => {
       hung = true;
       killGroup();
@@ -89,9 +127,13 @@ export function runCli(args, env, deadlineMs = CLI_DEADLINE_MS) {
     child.on('error', reject);
     child.on('close', (code) => {
       clearTimeout(timer);
+      // ‏`WL-654`: ما بقيَ حيّاً من مجموعةِ الأداةِ عندَ خروجِها (‏psql/`pg_restore`) يُسجَّلُ **قبلَ** القتلِ الوقائيّ، فلا يُخفيه.
+      leftover = child.pid === undefined ? [] : groupMembers(child.pid);
       killGroup();
+      tmpLeft = fs.readdirSync(tmp).filter((name) => name.startsWith('xuux-restore'));
+      if (env['TMPDIR'] === undefined) fs.rmSync(tmp, { recursive: true, force: true });
       if (child.pid !== undefined) liveGroups.delete(child.pid);
-      resolve({ code, stdout, stderr, ms: Date.now() - started, hung });
+      resolve({ code, stdout, stderr, ms: Date.now() - started, hung, leftover, tmpLeft });
     });
   });
 }
@@ -135,11 +177,22 @@ export async function until(cond, ms) {
   return cond();
 }
 
-/** @param {{ hung: boolean, code: number | null, stdout: string, stderr: string }} r */
+/** @param {{ hung: boolean, code: number | null, stdout: string, stderr: string, leftover?: string[], tmpLeft?: string[] }} r */
 export function assertBoundedFailure(r) {
   assert.equal(r.hung, false, `الأداةُ معلّقةٌ ${CLI_DEADLINE_MS} ms بلا حدّ:\n${r.stderr}`);
   assert.equal(r.code, 1, `${r.stdout}\n${r.stderr}`);
   assert.doesNotMatch(r.stdout, /RESTORE_OK/u);
+  // ‏`WL-654`: لا psql ولا `pg_restore` يتيمٌ بعدَ خروجِ الأداة (‏كانَ القتلُ الوقائيُّ في `runCli` يُخفيه).
+  assert.deepEqual(
+    r.leftover ?? [],
+    [],
+    `عمليّاتٌ باقيةٌ من مجموعةِ الأداةِ بعدَ خروجِها:\n${r.stderr}`,
+  );
+  assert.deepEqual(
+    r.tmpLeft ?? [],
+    [],
+    `مجلّدُ استعادةٍ مؤقّتٌ باقٍ بعدَ خروجِ الأداة:\n${r.stderr}`,
+  );
 }
 
 /**
