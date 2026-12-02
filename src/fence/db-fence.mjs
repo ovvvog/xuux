@@ -30,7 +30,7 @@ import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
 
-import { createStrictHaltGuard, fileEpochFloor } from './halt-integrity.mjs';
+import { createStrictHaltGuard, fileEpochFloor, readerEpochFloor } from './halt-integrity.mjs';
 
 export const SOVEREIGN_PREFIX = 'xuux-fence/sovereign/v1\n';
 export const CREDENTIAL_PREFIX = 'xuux-fence/credential/v1';
@@ -2021,6 +2021,29 @@ export function stableStringify(value) {
 
 /** قيمُ `XUUX_DB_FENCE` المقبولة: غيابٌ (الوضعُ القائمُ بلا سياج) أو `required`. */
 export const DB_FENCE_MODES = Object.freeze(['', 'required']);
+
+/**
+ * ‏`WL-664` (‏`LIVE-68` البقيّة): حدُّ العهدِ الخارجيُّ للعاملِ القارئ، **بسياجٍ أو بدونه**. قبلَه كانَ
+ * العاملُ بلا سياجٍ قارئاً بلا حدّ، فمحوُ التوجيهِ والتاريخِ والعهدِ معاً يُقرأُ عندَه `running` بعهدِ 0.
+ * في الإنتاجِ الحدُّ إلزاميّ (‏كما هو إلزاميٌّ لكاتبِ الجذر: `HALT_EPOCH_FLOOR_REQUIRED_IN_PRODUCTION`)؛
+ * وخارجَه اختياريّ.
+ * @param {NodeJS.ProcessEnv} env
+ * @param {boolean} production
+ * @returns {ReturnType<typeof readerEpochFloor> | null}
+ */
+export function workerHaltEpochFloor(env, production) {
+  const path = (env['XUUX_HALT_EPOCH_FLOOR'] ?? '').trim();
+  if (path === '') {
+    if (production) {
+      throw new FenceError(
+        FENCE_ERRORS.WORKER_CONFIG,
+        'XUUX_HALT_EPOCH_FLOOR مطلوبٌ للعاملِ في الإنتاج: قارئُ الإيقافِ بلا حدٍّ خارجيٍّ يقرأُ محوَ ملفّاتِه `running`.',
+      );
+    }
+    return null;
+  }
+  return readerEpochFloor(path);
+}
 
 /**
  * يقرأُ وضعَ السياجِ من البيئة. قيمةٌ غيرُ معروفةٍ تُرفَضُ لا تُقرأُ «بلا سياج» صامتة.
