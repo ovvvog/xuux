@@ -15,7 +15,8 @@
 - **الديون:** أُغلِقَ `LIVE-26` 🟢، فصارَت §8 ‏65 صفّاً و`C = 12`. `RISK-0054 = NO-GO`.
 - **الـcommit:** على الفرع `wl-665-agent-registry-durable` (‏انظرِ الطلب).
 - **الأثر:** وكيلٌ محجورٌ قبلَ إعادةِ التشغيلِ يبقى محجوراً بعدَها، ولا يُرَدُّ `IDENTITY_UNKNOWN`.
-- **الملفات المتأثرة:** `src/identity/agent-registry.mjs`، `src/root-of-trust/production-runtime.mts`، `src/production/entrypoint.mjs`، `tests/production/wl-665-agent-registry-restart.test.mjs`، `tests/tooling/guard-doc-counts.test.mjs`، `docs/decisions/WL-665-agent-registry-store.md`، `docs/external-review/evidence/wl665-agent-registry-2026-12-02/mutations.txt`، `docs/roadmap/06-debt-register.md`، `docs/roadmap/UNIFIED_DEBT_REGISTER.md`، `docs/roadmap/05-work-log.md`، `PROJECT_STATUS.md`، `docs/HANDOFF.md`، `docs/ROOT_OF_TRUST.md`
+- **إذنُ المالكِ بالفرقِ المحميّ (‏حارسُ `WL-429`):** الملفّاتُ الثلاثةُ في نطاقِ الإقلاعِ المحميّ. عُرِضَت فروقُها ببصماتِها على المالك، فأذنَ صراحةً في 2026-12-02 16:30 +03: «أذنتُ بالفرقين كما هما». أُضيفَ الإذنُ استثناءً مسمّى `WL665_OWNER_AUTHORIZED` في `tests/sim/tpm-ceremony-guard.test.mjs`. وطفرةُ سطرٍ في كلٍّ من الملفّاتِ الثلاثة تُعيدُ رسوبَ الحارس (‏3 من 3).
+- **الملفات المتأثرة:** `src/identity/agent-registry.mjs`، `src/root-of-trust/production-runtime.mts`، `src/production/entrypoint.mjs`، `tests/production/wl-665-agent-registry-restart.test.mjs`، `tests/tooling/guard-doc-counts.test.mjs`، `docs/decisions/WL-665-agent-registry-store.md`، `docs/external-review/evidence/wl665-agent-registry-2026-12-02/mutations.txt`، `docs/roadmap/06-debt-register.md`، `docs/roadmap/UNIFIED_DEBT_REGISTER.md`، `docs/roadmap/05-work-log.md`، `PROJECT_STATUS.md`، `docs/HANDOFF.md`، `docs/ROOT_OF_TRUST.md`، `tests/sim/tpm-ceremony-guard.test.mjs`
 
 ### [2026-12-02] — WL-664 — **العاملُ القارئُ يحملُ حدَّ العهدِ الخارجيّ (‏بقيّةُ `LIVE-68`، `WL-663/T1`): محوُ ملفّاتِ الإيقافِ الثلاثةِ لا يُقرأُ `running` بعدَ اليوم**
 
