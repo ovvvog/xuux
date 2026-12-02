@@ -1379,8 +1379,8 @@ test('R12/COUNT — عددُ الصنفِ في سطرِ «العدد:» من ا�
     mutateText(tmp2, REG, row, row.replace(/\| C \|$/u, '| D |'));
     const r2 = runGuardWithOutput(tmp2);
     assert.equal(r2.code, 1, r2.stderr);
-    assert.match(r2.stderr, /R12\/COUNT: §8 يقولُ D = 41 والجدولُ 42/u);
-    assert.match(r2.stderr, /R12\/COUNT: §8 يقولُ C = 32 والجدولُ 31/u);
+    assert.match(r2.stderr, /R12\/COUNT: §8 يقولُ D = 46 والجدولُ 47/u);
+    assert.match(r2.stderr, /R12\/COUNT: §8 يقولُ C = 27 والجدولُ 26/u);
   } finally {
     rmSync(tmp2, { recursive: true, force: true });
   }

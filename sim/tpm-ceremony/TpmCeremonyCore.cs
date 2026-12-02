@@ -1506,13 +1506,27 @@ namespace Xuux.TpmCeremony
                 throw new CeremonyFailedException(
                     "NV_INDEX_UNATTRIBUTABLE_OWNER_REVIEW_REQUIRED: NV index(es) inside the declared XUUX owner range " +
                     "cannot be proven as created-by-this-run and safely deletable; rehearsal halted " +
-                    (_nvGuardArmed
-                        ? "before the next state-changing command (" + nextCommand + "); state-changing commands were already sent in this run (see steps)"
-                        : "before any state-changing command") +
+                    HaltPositionText(nextCommand) +
                     ". Matching the public area to the request is not proof of ownership. " +
                     "Owner review of the recorded index list is required before any cleanup.", 0);
             }
             _nvGuardArmed = true;
+        }
+
+        // WL-656 (LIVE-49): نصُّ موضعِ الإيقافِ يُشتَقُّ من عدِّ الأوامرِ المغيِّرةِ المرسَلةِ فعلًا في هذا التشغيل
+        // (خطواتُ _r.Steps بأمرٍ من StateChanging) لا من التسليح: التسليحُ يقعُ بعدَ أوّلِ فحصٍ ناجحٍ وقبلَ أيِّ
+        // إرسالٍ مغيِّر، فكانَ النصُّ يدّعي إرسالًا وقائمةُ الخطواتِ المغيِّرةِ فارغة (nv-appear-late/midrun).
+        private string HaltPositionText(string nextCommand)
+        {
+            int sent = 0;
+            foreach (Step st in _r.Steps) if (StateChanging.Contains(st.CommandCode)) sent++;
+            // «before any» لا تُقالُ إلّا إن لم يُرسَلْ شيءٌ فعلًا — فلا يتناقضُ شطرا الجملة.
+            string before = nextCommand != null
+                ? "before the next state-changing command (" + nextCommand + ")"
+                : sent == 0 ? "before any state-changing command" : "at a read-only ownership check";
+            return sent == 0
+                ? before + "; no state-changing command was sent in this run"
+                : before + "; " + sent + " state-changing command(s) were already sent in this run (see steps)";
         }
 
         // جردٌ فوريٌّ قبلَ كلِّ تعريف ⇒ مقبضٌ عشوائيٌّ خالٍ في مجالِ المالك. لا مقبضَ ثابتٌ ولا إعادةُ محاولة.
