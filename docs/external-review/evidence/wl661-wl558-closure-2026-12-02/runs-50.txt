@@ -1,0 +1,57 @@
+# WL-661 — 50 تشغيلاً كاملاً لـ tests/fence/sovereign-reaper-process.test.mjs
+# الشجرة: wl-532-533-integration@d7086ab6 (يحوي WL-644 #654 و WL-646 #658)
+# البيئة: عنقود PostgreSQL 18.6 مستقلّ (18/iso، المنفذ 5433) أُنشئ لهذا القياس وحدَه؛ لا عمليّةَ اختبارٍ أخرى طوالَ التشغيلات؛ Node 20.20.2؛ نواة 6.1.155؛ 2 vCPU
+# الأمر: node --test --test-concurrency=1 --test-timeout=240000 tests/fence/sovereign-reaper-process.test.mjs (DATABASE_URL على 5433)
+# التشغيلة 0 (تمهيديّة، خارج العدّ): tests 40 pass 40 fail 0 skipped 0، 79.8 ث
+run=1 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=79
+run=2 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=79
+run=3 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=80
+run=4 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=79
+run=5 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=79
+run=6 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=79
+run=7 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=81
+run=8 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=79
+run=9 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=80
+run=10 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=80
+run=11 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=82
+run=12 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=79
+run=13 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=79
+run=14 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=80
+run=15 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=79
+run=16 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=80
+run=17 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=80
+run=18 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=80
+run=19 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=80
+run=20 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=79
+run=21 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=79
+run=22 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=79
+run=23 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=79
+run=24 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=79
+run=25 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=81
+run=26 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=79
+run=27 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=79
+run=28 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=80
+run=29 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=80
+run=30 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=79
+run=31 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=79
+run=32 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=79
+run=33 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=80
+run=34 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=78
+run=35 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=80
+run=36 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=79
+run=37 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=80
+run=38 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=79
+run=39 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=79
+run=40 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=79
+run=41 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=79
+run=42 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=79
+run=43 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=79
+run=44 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=80
+run=45 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=80
+run=46 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=80
+run=47 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=79
+run=48 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=80
+run=49 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=79
+run=50 rc=0 # tests 40 # pass 40 # fail 0 # cancelled 0 # skipped 0  secs=79
+DONE
+# الخلاصة: 50/50 rc=0؛ كلٌّ 40/40 pass، 0 fail، 0 cancelled، 0 skipped؛ المدّة 78–82 ث
