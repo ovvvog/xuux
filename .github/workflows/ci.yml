@@ -176,6 +176,15 @@ jobs:
       # لكنّ pg_dump 16 يرفضه `assertClientNotOlder` في scripts/lib/pg-tools.mjs.
       # نُثبّتُ postgresql-client-18 من مستودع PGDG. **تحديثٌ محدودٌ:** لا نُحدِّثُ كلَّ
       # المستودعاتِ (فمرايا Azure قد تَعلقُ)، بل مستودع PGDG وحده.
+      # WL-666 (‏تدقيقُ التخطّي، المهمّة 6): `tests/fence/ed25519.test.mjs` يقارنُ تحقّقَ
+      # Ed25519 بمرجعِ libsodium عبرَ PyNaCl، وكانَ يُتخطّى هنا لغيابِها — تخطٍّ بيئيٌّ قابلٌ
+      # للتشغيل لا قيدَ عتاد. تُثبَّتُ بإصدارٍ مثبَّتٍ ويُقاسُ الاستيرادُ، فغيابُها يُسقِطُ
+      # الخطوةَ باسمِه بدلَ أن يعودَ الاختبارُ إلى التخطّي صامتاً.
+      - name: تثبيت PyNaCl مرجعَ libsodium لاختبار Ed25519 (WL-666)
+        run: |
+          python3 -m pip install --user --disable-pip-version-check 'pynacl==1.6.2'
+          python3 -c 'import nacl.bindings; print("PyNaCl", nacl.__version__)'
+
       - name: تثبيت عميل PostgreSQL 18 المطابق للخادم
         run: |
           if command -v pg_dump >/dev/null 2>&1 && pg_dump --version | grep -q ' 18\.'; then
@@ -374,6 +383,9 @@ jobs:
       - name: الاختبارات
         id: tests
         shell: bash
+        # WL-666: PyNaCl مثبَّتةٌ أعلاه، فغيابُ مرجعِ libsodium في `ed25519.test.mjs` فشلٌ لا تخطٍّ.
+        env:
+          XUUX_ED_SODIUM: required
         run: npm test | tee "$RUNNER_TEMP/ci-tests.tap"
       # يُقايَسُ الجردُ بعدَ الاختباراتِ بما قبلَها. **يَسقُطُ** إن بقيَ جديدٌ:
       # الجذورُ صارَت مُدبَّرةَ المحوِ في كلِّ موضعِ إنشاءٍ (`43` موضعاً في `29`

@@ -1,3 +1,21 @@
+### [2026-12-02] — WL-666 — **تدقيقُ التخطّيات و`--no-verify` ومصفوفةُ الرؤية: التخطّياتُ مفصولةٌ ومُفعَّلٌ ما يعمل، وثلاثةُ ديونِ منتجٍ مكتشفةٌ بالقياس (‏لا بابَ إنتاجيٌّ، وخمسُ وحداتٍ يتيمة)**
+
+- **المنفِّذ:** Perplexity Computer (‏Claude Opus 5.5) بتفويضِ المالكِ الشامل. **لا مراجعةَ مستقلّة**؛ المصفوفةُ قياسٌ ذاتيٌّ قابلٌ للإعادة.
+- **المسار والخطوة:** فرعُ `wl-666-audits` من `wl-665-agent-registry-durable` (‏المهامُّ 5 و6 و7 من التوجيه). `main` و`#545` لم يُمسّا؛ لا هجرةَ ولا نشر، و`version.json` لم يُعدَّل.
+- **الحالةُ بعدَ العمل:** 🟡 في طلبٍ إلى فرعِ التكامل.
+- **ما تمَّ فعلاً:**
+  1. **التخطّيات (‏`docs/audits/WL-666-skip-and-no-verify-audit.md`):** 215 سطرَ `# SKIP` في التحقّقِ المحلّيِّ صُنِّفَت مجموعةً مجموعة. 203 منها تعملُ في CI بخطواتٍ مخصّصة (‏TPM sim ‏178، SoftHSM ‏7، PG-TLS ‏5) أو مباشرةً (‏pwsh ‏9، RLIMIT ‏3، شطرُ `WL-662` ‏1). و11 تتطلّبُ بيئةً أو المالك (‏SIGSTOP ‏5، faketime ‏1، cgroup ‏1، قناةٌ ‏2، SMTP ‏1، بيئةٌ خارجيّة ‏1). **واختبارُ Ed25519 المرجعيُّ بـPyNaCl كانَ يُتخطّى في CI أيضاً فلا يعملُ في أيِّ مكان**: صارَ CI يثبّتُ `pynacl==1.6.2` ويُلزمُه بـ`XUUX_ED_SODIUM=required` فيرسبُ غيابُه بدلَ أن يُتخطّى. لم يُحذَف اختبارٌ ولم يُضَف تخطٍّ.
+  2. **`--no-verify`:** ثلاثُ حالاتٍ مجرودة. `#671` ‏(`020f489b`) دُفِعَ بـ`--no-verify` بعدَ نجاحِ الخطّافِ وخطأِ وكيلٍ 407، **ولم يُفصَح عنه في جسمِ الطلب** — يُفصَحُ هنا وفي تعليقٍ على الطلب؛ وCI على الشجرةِ نفسِها نجح. `#672` أفصحَ. `WL-426` أفصحَ. لم يُعَد كتابةُ تاريخ.
+  3. **حمايةُ فرعِ التكامل:** توصيةٌ موثّقةٌ بالإعداداتِ وآثارِها (‏`docs/audits/WL-666-integration-branch-protection.md`) — **لم تُطبَّق**.
+  4. **`DOC-20`:** حزمةُ تغييرٍ جاهزةٌ لـ`version.json` (‏`docs/proposals/DOC-20-version-json.patch` و`.md`) مُتحقَّقٌ منها على شجرةٍ مؤقّتة؛ الصفُّ يبقى مفتوحاً (‏C).
+  5. **مصفوفةُ الرؤية (‏`docs/audits/WL-666-vision-matrix.md`):** أداةُ قياسٍ جديدة `scripts/measure-runtime-reach.mjs` تمشي رسمَ الاستيراد. من 45 وحدةً تبلغُ نقاطُ الدخولِ الإنتاجيّةُ 14، و31 بصفر؛ وخمسٌ منها لا يستوردُها أيُّ مسارٍ يُشغَّل. فُتحَت `LIVE-79` (‏لا بابَ إنتاجيّ، A)، و`LIVE-80` (‏أسرارُ العاملِ الثاني، C، أُضيفَ إلى `SOVEREIGN`)، و`LIVE-81` (‏الوحداتُ اليتيمة، A).
+- **القياس:** `tests/fence/ed25519.test.mjs` نجحَ محلّيّاً 1/1 بـPyNaCl ‏1.6.2. واختباراتُ `R12` في `tests/tooling/guard-doc-counts.test.mjs` نجحَت 13/13 بعدَ تحديثِ الأعدادِ المثبَّتة.
+- **ما لم يتمَّ ولماذا:** `LIVE-79` و`LIVE-81` لم تُنفَّذا بعد — مُسجَّلتانِ مهامَّ (‏`V-1`، `V-3`). `LIVE-80` قرارُ المالك.
+- **الديون:** §8 صارَت 68 صفّاً: `A = 2`، `C = 13`. `RISK-0054 = NO-GO`.
+- **الـcommit:** على الفرع `wl-666-audits` (‏انظرِ الطلب).
+- **الأثر:** «100/105» لم يعُد يُقرأُ «يعملُ في الإنتاج»؛ الفرقُ مقيسٌ ومُسجَّل.
+- **الملفات المتأثرة:** `.github/workflows/ci.yml`، `tests/fence/ed25519.test.mjs`، `scripts/measure-runtime-reach.mjs`، `scripts/gen-unified-register.mjs`، `tests/tooling/guard-doc-counts.test.mjs`، `docs/audits/WL-666-skip-and-no-verify-audit.md`، `docs/audits/WL-666-integration-branch-protection.md`، `docs/audits/WL-666-vision-matrix.md`، `docs/proposals/DOC-20-version-json.patch`، `docs/proposals/DOC-20-version-json.md`، `docs/roadmap/06-debt-register.md`، `docs/roadmap/UNIFIED_DEBT_REGISTER.md`، `docs/roadmap/05-work-log.md`، `docs/CURRENT_STATE.md`، `docs/HANDOFF.md`، `PROJECT_STATUS.md`.
+
 ### [2026-12-02] — WL-665 — **سجلُّ الوكلاءِ يدومُ عبرَ إعادةِ تشغيلِ الإنتاج (‏`LIVE-26`): السجلُّ المختومُ هو مخزنُ الهويّات**
 
 - **المنفِّذ:** Perplexity Computer (‏Claude Opus 5.5) بتفويضِ المالكِ الشامل. **لا مراجعةَ مستقلّة.**
