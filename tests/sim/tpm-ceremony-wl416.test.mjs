@@ -617,20 +617,51 @@ simTest('R2-01: محاكٍ حيٌّ بهويّةٍ غيرِ مقروءةٍ يُ�
 // ثمّ تمحو منطقةَ وسائطِها (‏process.title = ''، كما يفعلُ setproctitle) فيقرأُ /proc/<pid>/cmdline أصفاراً وهي حيّةٌ
 // ليست زومبي ولا خيطَ نواة. stopSim لا يُعلِنُ التوقّفَ ولا يحذفُ المجلّدَ ولا يُشيرُ إليها؛ وبعدَ إنهائِها بمقبضِ
 // الابنِ نفسِه يُعلَنُ التوقّفُ ويُحذَف.
+// ‏`WL-662` البند 1: كانَ «لم يُشَر إليها» يقرأُ `child.exitCode/signalCode` متزامناً بعدَ stopSim — والزائفُ يتجاهلُ SIGTERM،
+// والحقلانِ لا يتحدّثانِ إلّا في دورةِ حدثٍ لاحقة ⇒ التوكيدُ فارغٌ لـSIGTERM ولـSIGKILL معاً (‏طفرتانِ تمرّانِ عليه).
+// الآن الزائفُ يسجّلُ كلَّ إشارةٍ قابلةٍ للالتقاط، ويُجيبُ نداءً على stdin بما رآه — بعدَ \`setImmediate\` مضاعف، وإشارةٌ
+// أُرسِلَت **قبلَ** النداءِ (‏stopSim متزامن) جاهزةٌ في الاستطلاعِ نفسِه فيُعالَجُ معالِجُها قبلَ الردّ. وSIGKILL يمنعُ الردَّ فيسبقُه الخروج.
+const R201K_SIGNALS = ['SIGTERM', 'SIGINT', 'SIGHUP', 'SIGQUIT', 'SIGUSR1', 'SIGUSR2'];
 simTest('R2-01k: مالكٌ حيٌّ سطرُ أوامرِه فارغٌ من النواة ⇒ لا توقّفَ ولا حذفَ ولا إشارة', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'xuux-wl416-r201k-'));
   const fakeScript = join(dir, 'fake-swtpm.js');
   const blanked = join(dir, 'blanked');
   writeFileSync(
     fakeScript,
-    `process.on("SIGTERM", () => {}); process.title = ''; require('node:fs').writeFileSync(${JSON.stringify(blanked)}, '1');` +
-      'setTimeout(() => {}, 60000);',
+    `const seen = []; for (const s of ${JSON.stringify(R201K_SIGNALS)}) process.on(s, () => seen.push(s));` +
+      ` process.title = ''; require('node:fs').writeFileSync(${JSON.stringify(blanked)}, '1');` +
+      " process.stdin.on('data', () => setImmediate(() => setImmediate(() => process.stdout.write(JSON.stringify(seen) + '\\n'))));" +
+      ' setTimeout(() => {}, 60000);',
   );
-  const child = spawnChild(process.execPath, [fakeScript, '--tpmstate', `dir=${dir}`], { stdio: 'ignore', argv0: 'swtpm' });
-  const exited = new Promise((resolve) => child.once('exit', resolve));
+  const child = spawnChild(process.execPath, [fakeScript, '--tpmstate', `dir=${dir}`], {
+    stdio: ['pipe', 'pipe', 'ignore'],
+    argv0: 'swtpm',
+  });
+  const exited = new Promise((resolve) => child.once('exit', (code, signal) => resolve({ code, signal })));
+  /** سجلُّ الإشاراتِ من الزائفِ نفسِه، أو خروجُه (‏SIGKILL) — أيُّهما أوّلاً، بحدٍّ لا يُعلِّقُ الحزمة. */
+  const signalsSeen = () =>
+    new Promise((resolve, reject) => {
+      let buf = '';
+      const onData = (c) => {
+        buf += c;
+        const i = buf.indexOf('\n');
+        if (i >= 0) done(() => resolve(JSON.parse(buf.slice(0, i))));
+      };
+      const timer = setTimeout(() => done(() => reject(new Error('no reply from the fake within 10s'))), 10_000);
+      const done = (fn) => {
+        clearTimeout(timer);
+        child.stdout.off('data', onData);
+        fn();
+      };
+      child.stdout.setEncoding('utf8');
+      child.stdout.on('data', onData);
+      exited.then((e) => done(() => reject(new Error('the unreadable owner died: ' + JSON.stringify(e)))));
+      child.stdin.write('ping\n');
+    });
   try {
     for (let i = 0; i < 250 && !existsSync(blanked); i++) await new Promise((r) => setTimeout(r, 20));
     assert.ok(existsSync(blanked), 'the owner must have blanked its argument area');
+    assert.deepEqual(await signalsSeen(), [], 'control: the reply channel works and nothing was signalled yet');
     const raw = readFileSync(`/proc/${child.pid}/cmdline`);
     assert.ok(raw.length > 0 && raw.every((b) => b === 0), 'kernel reports an all-NUL command line');
     const stat = readFileSync(`/proc/${child.pid}/stat`, 'utf8');
@@ -638,8 +669,7 @@ simTest('R2-01k: مالكٌ حيٌّ سطرُ أوامرِه فارغٌ من ا�
     assert.deepEqual(discoverSimPids(dir), [], 'identity is unreadable: no proven owner');
     assert.equal(stopSim({ pid: child.pid, dir }), false, 'an unreadable live owner is not declared stopped');
     assert.equal(stateDirExists(dir), true, 'the state dir is kept');
-    assert.equal(child.exitCode, null, 'the unreadable process was not signalled');
-    assert.equal(child.signalCode, null);
+    assert.deepEqual(await signalsSeen(), [], 'the unreadable process received no signal (neither catchable nor SIGKILL)');
   } finally {
     child.kill('SIGKILL');
     await exited;
