@@ -457,3 +457,35 @@ export function fileEpochFloor(path) {
     },
   };
 }
+
+/**
+ * ‏`WL-664` (‏`LIVE-68` البقيّة): حدُّ العهدِ للقارئِ (‏`HaltSwitch` بـ`readOnly`) من الملفِّ نفسِه
+ * الذي يقرؤه الحارسُ الصارم. القارئُ لا يرفعُ الحدَّ أبداً (‏`raise` يرمي). وغيابُ الملفِّ أو تلفُه
+ * **مغلق**: يُقرأُ أعلى عهدٍ ممكن، فتقرأُ `HaltSwitch` الحالةَ `halted` (‏`STALE_HALT_DIRECTIVE`
+ * أو `HALT_DIRECTIVE_MISSING`) لا `running` ولا استثناءً يُسقِطُ العامل. سببُ الإغلاقِ يُحفَظُ في
+ * `lastError` للتشخيص.
+ * @param {string} path
+ * @returns {{ read(): number, raise(value: number): void, lastError: string | null }}
+ */
+export function readerEpochFloor(path) {
+  const inner = fileEpochFloor(path);
+  const floor = {
+    /** @type {string | null} */
+    lastError: null,
+    read() {
+      try {
+        const value = inner.read();
+        floor.lastError = null;
+        return value;
+      } catch (error) {
+        floor.lastError = error instanceof Error ? error.message : String(error);
+        return Number.MAX_SAFE_INTEGER;
+      }
+    },
+    /** @param {number} _value */
+    raise(_value) {
+      throw new Error('READER_FLOOR_READ_ONLY: القارئُ لا يرفعُ حدَّ العهد');
+    },
+  };
+  return floor;
+}

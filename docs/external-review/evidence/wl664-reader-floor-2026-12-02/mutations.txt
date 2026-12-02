@@ -1,0 +1,9 @@
+# WL-664 — طفرتان على 6a85a3b4 (‏/tmp/wl663/mut664.sh)
+== no-production-requirement: # pass 3 # fail 2 
+not ok 1 - WL-664: الإنتاجُ بلا `XUUX_HALT_EPOCH_FLOOR` يُرفَضُ بالاسم، وخارجَه اختياريّ
+not ok 5 - WL-664: `scripts/worker.mjs` في الإنتاجِ بلا حدٍّ يخرجُ قبلَ أيِّ اتّصالٍ بالقاعدة �
+== floor-error-reads-zero: # pass 4 # fail 1 
+not ok 3 - WL-664: ملفُّ الحدِّ غائبٌ أو تالفٌ ⇒ مغلقٌ (‏`halted`) بلا استثناء، والسببُ م
+# الأساس:
+# pass 5
+# fail 0

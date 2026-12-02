@@ -956,6 +956,7 @@ export async function loadApp() {
     WorkerRegistryError: registry.WorkerRegistryError,
     createWorkerRegistry: registry.createWorkerRegistry,
     dbFenceMode: fence.dbFenceMode,
+    workerHaltEpochFloor: fence.workerHaltEpochFloor,
     prepareFencedWorker: fence.prepareFencedWorker,
     pemKeyProvider: fence.pemKeyProvider,
   };
@@ -1073,6 +1074,7 @@ async function main() {
     WorkerRegistryError,
     createWorkerRegistry,
     dbFenceMode,
+    workerHaltEpochFloor,
     prepareFencedWorker,
     pemKeyProvider,
   } = await loadApp();
@@ -1093,8 +1095,11 @@ async function main() {
     );
   }
   // `D6` (‏`WL-326`): العاملُ قارئٌ لمفتاحِ الإيقافِ لا كاتب — الكاتبُ الواحدُ عمليةُ الجذر.
+  // `WL-664`: والقارئُ يحملُ حدَّ العهدِ الخارجيَّ إن وُجِد — وفي الإنتاجِ وجوباً.
+  const readerFloor = workerHaltEpochFloor(process.env, isProductionRuntime(process.env));
   const halt = new HaltSwitch(options.haltFile, royalVerifierFromPublicKey(options.publicKey), {
     readOnly: true,
+    ...(readerFloor === null ? {} : { epochFloor: readerFloor }),
   });
   // وضعُ السياج (‏`WL-532`، ‏`XUUX_DB_FENCE=required`): الحارسُ يصيرُ مركّباً (HaltSwitch +
   // القراءةُ الصارمة `D-14`)، والاعتمادُ يُصدَرُ لهذا الإقلاعِ وحدَه بمصافحةٍ مع المُشرِف
