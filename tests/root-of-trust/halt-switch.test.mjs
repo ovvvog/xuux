@@ -1275,6 +1275,9 @@ test('LIVE-66/6: فشلُ الاستئنافِ لا يتركُ استئنافا�
   assert.equal(resumed.epoch, 3);
   assert.equal(halt.read().problem, undefined);
   assert.equal(halt.read().state, 'running');
+  // `WL-663`: الثقبُ (1 ثمّ 3) صارَ عهداً محروقاً مشروحاً — `verifyHistory` يشترطُ تزايدَ
+  // العهدِ لا تتابعَه، فالسلسلةُ سليمة (‏انظر «WL-663/LIVE-67»). والملاحظةُ التاليةُ تأريخ:
+  assert.deepEqual(halt.verifyHistory(), { ok: true, directives: 2 });
   // ملاحظةٌ (دينٌ جديدٌ `LIVE-67`، سلوكٌ مسبقٌ لا يصنعهُ هذا الإصلاح): فجوةُ تسلسلِ
   // العهدِ (1 ثمّ 3) تجعلُ `verifyHistory` يرفضُ اتصالَ التاريخِ إلى الأبدِ — وهي متاحةٌ
   // بلا حقنِ عطلٍ عبرَ انهيارٍ بينَ رفعِ العهدِ ونشرِ التوجيهِ (قيست تجريبيًّا). القراءةُ
@@ -1318,6 +1321,9 @@ test('LIVE-66/7: فشلُ المزامنةِ لا يغيّرُ صلاحياتِ 
 // الحاليّ، والإصلاحُ الذي يُغلقُ الدَّينَ (‏بقرارِ المالكِ، لا قبلَه) يجبُ أن يقلبَ
 // التأكيدَ المعنيَّ صراحةً ويُحدِّثَ سجلَّ الديون — فلا يمرُّ إصلاحٌ صامت.
 // لا تغييرَ لقاعدةِ «+1» ولا لـ`verifyHistory` ولا لصيغةِ العهد (‏قراراتُ المالك 1 و2).
+// **[`WL-663`]:** قُلِبَت هذه التأكيداتُ في الدفعةِ `WL-663` بالتفويضِ الهندسيِّ (‏المالكُ لا
+// يحتفظُ إلّا بالملكيّةِ والمفاتيحِ والالتزاماتِ الخارجيّةِ والعتادِ والنشرِ — `SOVEREIGN` في
+// `scripts/gen-unified-register.mjs`)؛ والتوصيفُ القديمُ محفوظٌ في التاريخِ لا هنا.
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -1341,81 +1347,226 @@ function writeHistoryLines(file, lines) {
   writeFileSync(file + HALT_HISTORY_SUFFIX, lines.map((line) => line + '\n').join(''));
 }
 
-test('WL-521/LIVE-67 توصيف: عهدٌ محروقٌ (انهيارٌ بعدَ رفعِ الأرضيةِ وقبلَ الإلحاق) يقطعُ التاريخَ إلى الأبد', () => {
+// ─────────────────────────────────────────────────────────────────────────────
+// `WL-663` — قُلِبَت تأكيداتُ توصيفِ `WL-521` أعلاه صراحةً (‏كما اشترطَ رأسُ القسم): القراءةُ
+// تتحقّقُ من السلسلةِ وقتَ التشغيل، والعهدُ يُشترَطُ تزايدُه لا تتابعُه. كلُّ اختبارٍ يقرأُ
+// **قبلَ** العبثِ أيضاً فيُثبِتُ أنّ ذاكرةَ التحقّقِ تسقطُ بتغيُّرِ البايتات.
+// ─────────────────────────────────────────────────────────────────────────────
+
+test('WL-663/LIVE-67: عهدٌ محروقٌ (انهيارٌ بعدَ رفعِ الأرضيةِ وقبلَ الإلحاق) ثقبٌ مشروحٌ لا كسرٌ أبديّ', () => {
   const ctx = setup();
   ctx.halt.halt('إيقافٌ أوّل');
   // حالةُ القرصِ بعدَ `#writeEpoch(2)` ثمّ موتِ العمليّةِ قبلَ `appendLine`.
   writeFileSync(ctx.file + HALT_EPOCH_SUFFIX, '2\n');
   const reboot = new HaltSwitch(ctx.file, ctx.king, { fsync: false, allowUnsignedTestHalt: true });
   const afterCrash = reboot.read();
-  // سليمٌ ويبقى: القراءةُ مغلقةٌ لأنّ التوجيهَ أقدمُ من الأرضية.
+  // باقٍ كما كان: القراءةُ مغلقةٌ لأنّ التوجيهَ أقدمُ من الأرضية.
   assert.equal(afterCrash.state, 'halted');
   assert.equal(afterCrash.problem, 'STALE_HALT_DIRECTIVE');
   assert.equal(reboot.verifyHistory().ok, true);
   reboot.resume('استئنافٌ بعدَ الانهيار');
   reboot.halt('إيقافٌ تالٍ');
-  // العيبُ القائم: العهدُ 2 لم يُنشَرْ قطُّ، فالتاريخُ 1 ثمّ 3 ثمّ 4.
+  // العهدُ 2 محروقٌ لا يُعادُ توقيعُه، فالتاريخُ 1 ثمّ 3 ثمّ 4 — والسلسلةُ سليمة.
   assert.deepEqual(
     reboot.history().map((directive) => directive.epoch),
     [1, 3, 4],
   );
-  const verdict = reboot.verifyHistory();
-  assert.equal(verdict.ok, false, 'LIVE-67 مفتوح: الإصلاحُ يقلبُ هذا التأكيدَ بقرارِ المالك');
-  assert.equal(verdict.problem, 'STALE_HALT_DIRECTIVE');
-  assert.equal(verdict.problemAt, 2);
+  assert.deepEqual(reboot.verifyHistory(), { ok: true, directives: 3 });
+  assert.equal(reboot.read().state, 'halted');
+  assert.equal(reboot.read().problem, undefined);
+  assert.equal(reboot.read().epoch, 4);
 });
 
-test('WL-521/LIVE-68 توصيف: تفريغُ التاريخِ وقتَ التشغيلِ لا يُكشَف — `running` و`verifyHistory` سليمٌ بصفرِ توجيهات', () => {
+test('WL-663/LIVE-67: العهدُ يتزايدُ لا يتراجع — عهدٌ مكرَّرٌ أو أدنى في التاريخِ يُكسَرُ بموضعِه', () => {
   const ctx = setup();
   ctx.halt.halt('أ');
   ctx.halt.resume('ب');
-  writeFileSync(ctx.file + HALT_HISTORY_SUFFIX, '');
-  assert.equal(ctx.halt.read().state, 'running', 'LIVE-68 مفتوح');
-  assert.deepEqual(ctx.halt.verifyHistory(), { ok: true, directives: 0 });
+  ctx.halt.halt('ج');
+  // سطرٌ أخيرٌ مكرَّر: وصلتُه خاطئةٌ وعهدُه غيرُ متزايد — الوصلةُ تُفحَصُ أوّلاً.
+  const lines = rawHistoryLines(ctx.file);
+  writeHistoryLines(ctx.file, [...lines, /** @type {string} */ (lines.at(-1))]);
+  const verdict = ctx.halt.verifyHistory();
+  assert.equal(verdict.ok, false);
+  assert.equal(verdict.problem, 'HALT_LINK_MISMATCH');
+  assert.equal(verdict.problemAt, 4);
+  assert.equal(ctx.halt.read().state, 'halted');
 });
 
-test('WL-521/LIVE-69 توصيف: استبدالُ التاريخِ بسطرِه الأخيرِ يتركُ `read()` ‏`running`؛ يكشفُه `verifyHistory` وحدَه', () => {
+test('WL-663/LIVE-68: تفريغُ التاريخِ أو حذفُه وقتَ التشغيلِ يُغلِقُ `read()`', () => {
+  for (const tamper of ['empty', 'delete']) {
+    const ctx = setup();
+    ctx.halt.halt('أ');
+    ctx.halt.resume('ب');
+    assert.equal(ctx.halt.read().state, 'running', `${tamper}: سليمٌ قبلَ العبث`);
+    if (tamper === 'empty') writeFileSync(ctx.file + HALT_HISTORY_SUFFIX, '');
+    else rmSync(ctx.file + HALT_HISTORY_SUFFIX);
+    const reading = ctx.halt.read();
+    assert.equal(reading.state, 'halted', tamper);
+    assert.equal(reading.problem, 'HALT_HISTORY_MISMATCH', tamper);
+    assert.equal(ctx.halt.isHalted(), true, tamper);
+  }
+});
+
+test('WL-663/LIVE-69: استبدالُ التاريخِ بسطرِه الأخيرِ يُغلِقُ `read()` بـ`HALT_LINK_MISMATCH`', () => {
   const ctx = setup();
   ctx.halt.halt('أ');
   ctx.halt.resume('ب');
   ctx.halt.halt('ج');
   ctx.halt.resume('د');
+  assert.equal(ctx.halt.read().state, 'running');
   writeHistoryLines(ctx.file, rawHistoryLines(ctx.file).slice(-1));
-  assert.equal(ctx.halt.read().state, 'running', 'LIVE-69 مفتوح');
+  const reading = ctx.halt.read();
+  assert.equal(reading.state, 'halted');
+  assert.equal(reading.problem, 'HALT_LINK_MISMATCH');
   const verdict = ctx.halt.verifyHistory();
   assert.equal(verdict.ok, false);
   assert.equal(verdict.problem, 'HALT_LINK_MISMATCH');
 });
 
-test('WL-521/LIVE-70 توصيف: حذفُ سطرٍ من الوسطِ يتركُ `read()` ‏`running`؛ يكشفُه `verifyHistory` وحدَه', () => {
+test('WL-663/LIVE-70: حذفُ سطرٍ من الوسطِ يُغلِقُ `read()` بـ`HALT_LINK_MISMATCH` عند 2', () => {
   const ctx = setup();
   ctx.halt.halt('أ');
   ctx.halt.resume('ب');
   ctx.halt.halt('ج');
   ctx.halt.resume('د');
+  assert.equal(ctx.halt.read().state, 'running');
   const lines = rawHistoryLines(ctx.file);
   lines.splice(1, 1);
   writeHistoryLines(ctx.file, lines);
-  assert.equal(ctx.halt.read().state, 'running', 'LIVE-70 مفتوح');
+  const reading = ctx.halt.read();
+  assert.equal(reading.state, 'halted');
+  assert.equal(reading.problem, 'HALT_LINK_MISMATCH');
   const verdict = ctx.halt.verifyHistory();
   assert.equal(verdict.ok, false);
   assert.equal(verdict.problem, 'HALT_LINK_MISMATCH');
   assert.equal(verdict.problemAt, 2);
 });
 
-test('WL-521/LIVE-72 توصيف: سطرٌ تالفٌ وسطَ التاريخِ يُتخطّى صامتًا و`verifyHistory` يقولُ سليم', () => {
+test('WL-663/LIVE-72: سطرٌ تالفٌ مكتملٌ (وسطاً أو آخراً) يُسمّى بموضعِه ويُغلِق؛ والذيلُ الممزّقُ لا يُعَدّ', () => {
+  for (const where of ['middle', 'end', 'blank']) {
+    const ctx = setup();
+    ctx.halt.halt('أ');
+    ctx.halt.resume('ب');
+    assert.equal(ctx.halt.read().state, 'running');
+    const lines = rawHistoryLines(ctx.file);
+    if (where === 'middle') lines.splice(1, 0, '{تالف');
+    else if (where === 'end') lines.push('{تالف');
+    else lines.splice(1, 0, '');
+    writeHistoryLines(ctx.file, lines);
+    // العرضُ المتسامحُ باقٍ للأداة؛ والحكمُ صارمٌ.
+    assert.deepEqual(
+      ctx.halt.history().map((directive) => directive.epoch),
+      [1, 2],
+      where,
+    );
+    assert.deepEqual(
+      ctx.halt.verifyHistory(),
+      {
+        ok: false,
+        directives: where === 'end' ? 2 : 1,
+        problem: 'CORRUPT_HALT_HISTORY',
+        problemAt: where === 'end' ? 3 : 2,
+      },
+      where,
+    );
+    const reading = ctx.halt.read();
+    assert.equal(reading.state, 'halted', where);
+    assert.equal(reading.problem, 'CORRUPT_HALT_HISTORY', where);
+  }
+  // الذيلُ الممزّقُ (‏إلحاقٌ انقطعَ قبلَ سطرِه الجديد) ليس عطباً: لا يُعَدّ، والقراءةُ سليمة.
   const ctx = setup();
   ctx.halt.halt('أ');
   ctx.halt.resume('ب');
-  const lines = rawHistoryLines(ctx.file);
-  lines.splice(1, 0, '{تالف');
-  writeHistoryLines(ctx.file, lines);
-  assert.equal(rawHistoryLines(ctx.file).length, 3);
-  assert.deepEqual(
-    ctx.halt.history().map((directive) => directive.epoch),
-    [1, 2],
-    'LIVE-72 مفتوح: `history()` يتخطّى السطرَ التالفَ بلا موضع',
-  );
+  appendFileSync(ctx.file + HALT_HISTORY_SUFFIX, '{"version":1,"epoch":3');
   assert.deepEqual(ctx.halt.verifyHistory(), { ok: true, directives: 2 });
   assert.equal(ctx.halt.read().state, 'running');
+});
+
+test('WL-663/LIVE-74: ملفُّ العهدِ المحذوفُ أو النازلُ تحتَ التاريخِ يُغلِق؛ والصاعدُ فوقَه يبقى `STALE`', () => {
+  /** @type {Array<[string, string | null, string]>} */
+  const cases = [
+    ['delete', null, 'HALT_EPOCH_MISMATCH'],
+    ['down', '1\n', 'HALT_EPOCH_MISMATCH'],
+    ['garbage', 'x\n', 'HALT_EPOCH_MISMATCH'],
+    ['up', '99\n', 'STALE_HALT_DIRECTIVE'],
+  ];
+  for (const [name, content, problem] of cases) {
+    const ctx = setup();
+    ctx.halt.halt('أ');
+    ctx.halt.resume('ب');
+    assert.equal(ctx.halt.read().state, 'running', name);
+    if (content === null) rmSync(ctx.file + HALT_EPOCH_SUFFIX);
+    else writeFileSync(ctx.file + HALT_EPOCH_SUFFIX, content);
+    const reading = ctx.halt.read();
+    assert.equal(reading.state, 'halted', name);
+    assert.equal(reading.problem, problem, name);
+  }
+});
+
+test('WL-663/LIVE-74: حاجزٌ مُسيَّجٌ يُغلِقُ `read()` بـ`HALT_BARRIER_FENCED` ولو كانَ القرصُ سليماً', () => {
+  const ctx = setup();
+  ctx.halt.halt('أ');
+  ctx.halt.resume('ب');
+  /** @type {{ fenced: Error | null, run: (intent: string, fn: () => any) => Promise<any> }} */
+  const barrier = { fenced: null, run: async (_intent, fn) => fn() };
+  const guarded = new HaltSwitch(ctx.file, ctx.king, {
+    fsync: false,
+    allowUnsignedTestHalt: true,
+    commitBarrier: barrier,
+  });
+  assert.equal(guarded.read().state, 'running');
+  barrier.fenced = new Error('STATE_FOREIGN_WRITE_DETECTED');
+  const reading = guarded.read();
+  assert.equal(reading.state, 'halted');
+  assert.equal(reading.problem, 'HALT_BARRIER_FENCED');
+  assert.throws(() => guarded.assertOperational(), { code: 'SOVEREIGN_HALT' });
+});
+
+test('WL-663: لا إنذارَ كاذبٌ — 60 انتقالاً متعاقباً تُقرأُ سليمةً بعدَ كلٍّ منها، ومن نسخةٍ ثانيةٍ أيضاً', () => {
+  const ctx = setup();
+  const second = new HaltSwitch(ctx.file, ctx.king, { fsync: false, readOnly: true });
+  for (let index = 0; index < 60; index += 1) {
+    const directive = index % 2 === 0 ? ctx.halt.halt(`أ${index}`) : ctx.halt.resume(`ب${index}`);
+    for (const view of [ctx.halt, second]) {
+      const reading = view.read();
+      assert.equal(reading.problem, undefined, `${index}`);
+      assert.equal(reading.epoch, directive.epoch);
+      assert.equal(reading.state, directive.state);
+    }
+  }
+  assert.deepEqual(ctx.halt.verifyHistory(), { ok: true, directives: 60 });
+});
+
+// ‏`WL-663` — بقيّةٌ مقيسةٌ لـ`LIVE-68` (‏توصيفٌ لحدٍّ لا إغلاق). محوُ الملفّاتِ الثلاثةِ معاً (‏التوجيهُ
+// والتاريخُ والعهد) يُغلِقُ حيثُ يوجدُ رأسٌ مستقلٌّ (‏`epochFloor`، وفي الإنتاجِ هو أعلى البيانِ المختومِ
+// وشاهدِ السجلِّ المختوم — إلزاميٌّ لكاتبِ الجذر). أمّا القارئُ (‏`readOnly`، كالعامل في
+// `scripts/worker.mjs`) فلا حدَّ له، فيقرأُ دولةً لم تُوقَفْ يوماً. الإصلاحُ (‏حدٌّ للقارئِ) يقلبُ الشطرَ الثاني.
+test('WL-663/LIVE-68: محوُ الثلاثةِ معاً مغلقٌ بالحدِّ المستقلّ؛ وتوصيفُ بقيّة: القارئُ بلا حدٍّ يقرأُ `running` عهدَ 0', () => {
+  const ctx = setup();
+  let floor = 0;
+  const epochFloor = {
+    read: () => floor,
+    raise: (/** @type {number} */ value) => {
+      floor = Math.max(floor, value);
+    },
+  };
+  const writer = new HaltSwitch(ctx.file, ctx.king, {
+    fsync: false,
+    allowUnsignedTestHalt: true,
+    epochFloor,
+  });
+  writer.halt('أ');
+  const reader = new HaltSwitch(ctx.file, ctx.king, { fsync: false, readOnly: true });
+  assert.equal(reader.read().state, 'halted');
+  rmSync(ctx.file);
+  rmSync(ctx.file + HALT_HISTORY_SUFFIX);
+  rmSync(ctx.file + HALT_EPOCH_SUFFIX);
+  const guarded = writer.read();
+  assert.equal(guarded.state, 'halted');
+  assert.equal(guarded.problem, 'HALT_DIRECTIVE_MISSING');
+  // البقيّة: القارئُ بلا حدّ.
+  const unguarded = reader.read();
+  assert.equal(unguarded.state, 'running');
+  assert.equal(unguarded.epoch, 0);
+  assert.equal(unguarded.problem, undefined);
 });

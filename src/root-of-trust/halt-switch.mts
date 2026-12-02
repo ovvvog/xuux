@@ -47,6 +47,7 @@ import {
   closeSync,
   existsSync,
   fsyncSync,
+  linkSync,
   mkdirSync,
   openSync,
   readFileSync,
@@ -80,6 +81,13 @@ export const HALT_EPOCH_SUFFIX = '.epoch';
 
 /** لاحقة تاريخ التوجيهات المُلحَق: كل توجيه صدر، بترتيب صدوره. */
 export const HALT_HISTORY_SUFFIX = '.history';
+
+/**
+ * قفلُ الإصدارِ على المساراتِ بلا حاجز (‏`WL-663`/`LIVE-71`): يُنشأُ ذرّياً بـ`link` فلا يُرى
+ * نصفَ مكتوب، ويحملُ `pid:nonce`. لا يُستعمَلُ تحتَ الحاجزِ الإنتاجيّ — هناك الحاجزُ يُسلسِلُ
+ * المعاملاتِ والكاتبُ الثاني ممنوعٌ (‏`D6`، `HALT_SECONDARY_WRITER_FORBIDDEN`).
+ */
+export const HALT_ISSUE_LOCK_SUFFIX = '.issue-lock';
 
 /** رابط أول توجيه: لا سابق له، فيُصرَّح بذلك بدل تركه فارغاً. */
 export const GENESIS_DIRECTIVE_HASH = 'GENESIS_HALT';
@@ -120,6 +128,14 @@ export const HaltProblems = [
   'STALE_HALT_DIRECTIVE',
   'HALT_HISTORY_MISMATCH',
   'HALT_LINK_MISMATCH',
+  // `WL-663` (‏`LIVE-72`): سطرٌ مكتملٌ (‏منتهٍ بسطرٍ جديد) لا يُحلَّلُ توجيهاً — لا يُتخطّى صامتاً.
+  'CORRUPT_HALT_HISTORY',
+  // `WL-663` (‏`LIVE-74`): ملفُّ العهدِ غائبٌ أو أدنى من آخرِ عهدٍ في التاريخ — والكاتبُ
+  // الأمينُ يرفعُه **قبلَ** الإلحاق، فلا يكونُ أدنى إلّا بيدٍ أجنبيّة.
+  'HALT_EPOCH_MISMATCH',
+  // `WL-663` (‏`LIVE-74`): حاجزُ الالتزامِ مُسيَّجٌ (‏كاتبٌ أجنبيٌّ مكشوف) — ما على القرصِ
+  // غيرُ موثوقٍ إلى الإقلاعِ التالي، فالقراءةُ مغلقةٌ لا `running`.
+  'HALT_BARRIER_FENCED',
 ] as const;
 
 export type HaltProblem = (typeof HaltProblems)[number];
@@ -163,6 +179,9 @@ export const HaltErrorCodes = [
   'HALT_TRUSTED_CLOCK_REQUIRED',
   // `WL-302`: مُحقِّقٌ في الإنتاجِ غيرُ مبنيٍّ بـ`createRoyalCommandVerifier`.
   'HALT_ROYAL_VERIFIER_UNTRUSTED',
+  // `WL-663` (‏`LIVE-71`): إصدارٌ آخرُ سبقَ إلى العهدِ أو إلى رأسِ التاريخ — أمرٌ واحدٌ
+  // لا يُنتجُ إلّا انتقالاً واحداً، فالمتأخّرُ يُرفَضُ بالاسمِ ولا يُصدِرُ عهداً ثانياً.
+  'HALT_ISSUE_CONTENDED',
 ] as const;
 
 /** أقصى عمرٍ للأمرِ الملكيِّ على مفتاحِ الإيقافِ افتراضاً: خمسُ دقائق. */
@@ -393,6 +412,11 @@ export interface HaltEpochFloor {
 /** أقلُّ ما يلزمُ من حاجزِ الالتزامِ — يوافقُ `CommitCoordinator` بلا اقترانٍ بوحدتِه. */
 export interface HaltCommitBarrier {
   run<T>(intent: string, fn: () => Promise<T> | T): Promise<T>;
+  /**
+   * سببُ التسييجِ إن سُيِّجَ الحاجز (‏`WL-663`/`LIVE-74`). اختياريٌّ للحواجزِ المختبريّة؛
+   * والحاجزُ الإنتاجيُّ (‏`CommitCoordinator`) يكشفُه. غيرُ `null` ⇒ `read()` مغلق.
+   */
+  readonly fenced?: Error | null;
 }
 
 export interface HaltSwitchOptions {
@@ -544,6 +568,23 @@ function bodyOf(directive: HaltDirective): HaltDirectiveBody {
  * مفتاح الإيقاف الشامل: علامة مركزية دائمة موقَّعة، يقرأها كل مُنفِّذ قبل كل
  * فعل، وتُقرّ بها كل عقدة قبل أن يُسمح بالاستئناف.
  */
+/** نتيجةُ فحصِ سلسلةِ التاريخ (‏`verifyHistory`). */
+export interface HaltChainVerdict {
+  ok: boolean;
+  directives: number;
+  problem?: HaltProblem;
+  problemAt?: number;
+  /** آخرُ توجيهٍ في السلسلةِ السليمة (‏`ok` وحدَه). */
+  last?: HaltDirective | null;
+}
+
+/** التاريخُ مقروءاً بصرامة: التوجيهاتُ، وموضعُ أوّلِ سطرٍ مكتملٍ تالف، والبايتات. */
+interface HaltHistoryScan {
+  directives: HaltDirective[];
+  corruptAt: number | null;
+  digest: string;
+}
+
 export class HaltSwitch implements HaltGuard {
   file: string;
   acksDir: string;
@@ -569,6 +610,13 @@ export class HaltSwitch implements HaltGuard {
   #readOnly: boolean;
   /** `WL-302`: المُحقِّقُ مبنيٌّ على مفتاحٍ عامٍّ بـ`createRoyalCommandVerifier`؟ */
   #trustedVerifier: boolean;
+  /**
+   * ذاكرةُ التحقّقِ الصارمِ (‏`WL-663`): بصمةُ SHA-256 لبايتاتِ التاريخِ التي تحقّقت سلسلتُها
+   * آخرَ مرّةٍ مع نتيجتِها. **ليست ذاكرةً للحالة**: التاريخُ يُقرأُ من القرصِ في كلِّ نداء،
+   * وأيُّ بايتٍ يتغيّرُ يُسقِطُ الذاكرةَ فيُعادُ التحقّقُ كاملاً؛ وإنّما تُوفَّرُ كلفةُ التواقيعِ
+   * على بايتاتٍ عينِها سبقَ التحقّقُ منها بالمُحقِّقِ نفسِه.
+   */
+  #chainCache: { digest: string; verdict: HaltChainVerdict } | null = null;
 
   /**
    * @param file - مسار ملف التوجيه الدائم
@@ -651,6 +699,12 @@ export class HaltSwitch implements HaltGuard {
    * @returns الحالة الفعلية الآن
    */
   read(): HaltReading {
+    // `WL-663` (‏`LIVE-74`): حاجزٌ مُسيَّجٌ يعني أنّ كاتباً أجنبيّاً كتبَ تحتَ الجذر — فما على
+    // القرصِ لا يُوثَقُ به إلى الإقلاعِ التالي، والإيقافُ الذي سُيِّجَ لا يُترَكُ `running`.
+    const fence = this.#barrier?.fenced ?? null;
+    if (fence !== null) {
+      return this.#closed('HALT_BARRIER_FENCED', this.#readEpoch(), fence.message);
+    }
     const highWater = this.#readEpoch();
     if (!existsSync(this.file)) {
       // غياب التوجيه أصلاً ليس عبثاً: دولةٌ لم تُوقف يوماً. أما غيابه مع وجود
@@ -698,11 +752,35 @@ export class HaltSwitch implements HaltGuard {
     }
     // التوجيه الحالي يجب أن يكون آخرَ ما صدر: وإلا فقد أُعيد توجيهٌ سابق موقَّع
     // بعد محو العدّاد، وهو هجوم إعادة إرسال لا خطأ قراءة.
-    const last = this.#lastHistoryHash();
-    if (last !== null && last !== directive.hash) {
+    // `WL-663` (‏`LIVE-68`/`69`/`70`/`72`): التاريخُ يُتحقَّقُ منه **وقتَ القراءة** لا في
+    // `verifyHistory` وحدَه — سلسلةٌ موصولةٌ من النشأةِ بتواقيعَ صحيحة، وآخرُها هو التوجيهُ
+    // الحاليُّ نفسُه. تاريخٌ فارغٌ مع توجيهٍ قائمٍ محوٌ لا «لا تاريخ»: الكاتبُ يُلحِقُ قبلَ النشر.
+    const chain = this.#verifiedChain();
+    if (!chain.ok) {
+      return this.#closed(
+        chain.problem ?? 'HALT_LINK_MISMATCH',
+        directive.epoch,
+        `التاريخ: ${chain.problem ?? '?'} عند ${chain.problemAt ?? '?'}`,
+      );
+    }
+    const last = chain.last ?? null;
+    if (last === null) {
+      return this.#closed('HALT_HISTORY_MISMATCH', directive.epoch, 'توجيهٌ بلا تاريخ');
+    }
+    if (last.hash !== directive.hash) {
       return this.#closed('HALT_HISTORY_MISMATCH', directive.epoch, 'ليس آخر توجيه في التاريخ');
     }
-    if (directive.epoch > highWater) this.#writeEpoch(directive.epoch);
+    // `WL-663` (‏`LIVE-74`): ملفُّ العهدِ يُرفَعُ قبلَ الإلحاقِ دائماً، فغيابُه أو نزولُه تحتَ
+    // آخرِ عهدٍ في التاريخِ لا يصنعُه انقطاع — بل يدٌ أجنبيّة. (‏ارتفاعُه فوقَه انقطاعٌ بعدَ
+    // الرفعِ أو عبثٌ، وكلاهما مغلقٌ أعلاه بـ`STALE_HALT_DIRECTIVE`.)
+    const stored = this.#readEpochFile();
+    if (stored === null || stored < last.epoch) {
+      return this.#closed(
+        'HALT_EPOCH_MISMATCH',
+        directive.epoch,
+        `ملفُّ العهد ${stored ?? 'غائب'} وآخرُ التاريخ ${last.epoch}`,
+      );
+    }
     return {
       state: directive.state,
       epoch: directive.epoch,
@@ -970,6 +1048,16 @@ export class HaltSwitch implements HaltGuard {
    */
   halt(reason = 'royal sovereign halt', command?: unknown): HaltDirective {
     this.#assertWritable();
+    return this.#underIssueLock(() => this.#haltSync(reason, command));
+  }
+
+  /**
+   * جسمُ `halt` تحتَ قفلِ الإصدار: الفحصُ والحجزُ والنشرُ في قسمٍ حرجٍ واحد (‏`LIVE-71`).
+   * @param reason - السبب
+   * @param command - الأمر
+   * @returns التوجيه
+   */
+  #haltSync(reason: string, command?: unknown): HaltDirective {
     const current = this.read();
     const refused = this.#requireRoyalCommand(command, 'halt', reason, current.epoch);
     if (refused !== null) this.#rejectSync(refused, 'halt', command, current.epoch);
@@ -994,6 +1082,16 @@ export class HaltSwitch implements HaltGuard {
    */
   resume(reason = 'royal resume', command?: unknown): HaltDirective {
     this.#assertWritable();
+    return this.#underIssueLock(() => this.#resumeSync(reason, command));
+  }
+
+  /**
+   * جسمُ `resume` تحتَ قفلِ الإصدار.
+   * @param reason - السبب
+   * @param command - الأمر
+   * @returns التوجيه
+   */
+  #resumeSync(reason: string, command?: unknown): HaltDirective {
     const current = this.read();
     const refused = this.#requireRoyalCommand(command, 'resume', reason, current.epoch);
     if (refused !== null) this.#rejectSync(refused, 'resume', command, current.epoch);
@@ -1030,39 +1128,7 @@ export class HaltSwitch implements HaltGuard {
    */
   async haltAsync(reason = 'royal sovereign halt', command?: unknown): Promise<HaltDirective> {
     this.#assertWritable();
-    // `D3`/`D6` (‏`WL-326`): الإيقافُ كلُّه — التوجيهُ والعهدُ والتاريخُ وشاهدُه المختومُ،
-    // أو قيدُ رفضِه — معاملةٌ واحدةٌ عبرَ الحاجز، فلا يُرجَعُ قبلَ أن يدومَ ويُرقّى.
-    if (this.#barrier !== null) {
-      return this.#barrier.run('halt', () => this.#haltAsyncInner(reason, command));
-    }
-    return this.#haltAsyncInner(reason, command);
-  }
-
-  /** جسمُ `haltAsync` بلا حاجز. */
-  async #haltAsyncInner(reason: string, command?: unknown): Promise<HaltDirective> {
-    const current = this.read();
-    const refused = this.#requireRoyalCommand(command, 'halt', reason, current.epoch);
-    if (refused !== null) return this.#rejectAsync(refused, 'halt', command, current.epoch);
-    if (current.state === 'halted' && current.problem === undefined) {
-      throw new HaltError('HALT_ALREADY_HALTED', { epoch: current.epoch, reason: current.reason });
-    }
-    const directive = await this.#issueAsync('halted', reason);
-    // `M11.04-F07`: الشاهدُ المختومُ **يُنتظَرُ** لا يُطلَقُ ويُنسى. فإن سقطَ
-    // الإلحاقُ سقطَ النداءُ: إيقافٌ بلا شاهدٍ خارجَ البيانِ يُسترجَعُ عنه.
-    if (this.#logAsync !== null) {
-      await this.#logAsync.appendSealed('halt.issued', directive.kingId, {
-        epoch: directive.epoch,
-        reason: directive.reason,
-        commandId: this.#commandIdOf(command),
-      });
-    } else {
-      this.#log?.append('halt.issued', directive.kingId, {
-        epoch: directive.epoch,
-        reason: directive.reason,
-        commandId: this.#commandIdOf(command),
-      });
-    }
-    return directive;
+    return this.#transitionAsync('halt', reason, command);
   }
 
   /**
@@ -1073,48 +1139,210 @@ export class HaltSwitch implements HaltGuard {
    */
   async resumeAsync(reason = 'royal resume', command?: unknown): Promise<HaltDirective> {
     this.#assertWritable();
-    if (this.#barrier !== null) {
-      return this.#barrier.run('resume', () => this.#resumeAsyncInner(reason, command));
-    }
-    return this.#resumeAsyncInner(reason, command);
+    return this.#transitionAsync('resume', reason, command);
   }
 
-  /** جسمُ `resumeAsync` بلا حاجز. */
-  async #resumeAsyncInner(reason: string, command?: unknown): Promise<HaltDirective> {
-    const current = this.read();
-    const refused = this.#requireRoyalCommand(command, 'resume', reason, current.epoch);
-    if (refused !== null) return this.#rejectAsync(refused, 'resume', command, current.epoch);
-    if (current.state !== 'halted') {
-      throw new HaltError('HALT_NOT_HALTED', { epoch: current.epoch });
+  /**
+   * الانتقالُ غيرُ المتزامنِ بثلاثِ خطواتٍ (‏`WL-663`/`LIVE-71`/`LIVE-73`):
+   * 1. **الفحصُ والحجز** — الأمرُ والحالةُ ثمّ رفعُ العهدِ — معاملةٌ تُرقّى عبرَ الحاجزِ
+   *    (‏قصدُ العمليّةِ نفسُه: `halt`/`resume`)، فالعهدُ محجوزٌ **دائماً** قبلَ أن يُوقَّع، ولا
+   *    يُرجِعُه `B2` بعدَ انهيار. انهيارٌ بعدَها يحرقُ العهدَ ولا يُعيدُ توقيعَه.
+   * 2. **التوقيعُ** داخلَ التوكن — خارجَ كلِّ معاملة.
+   * 3. **النشر** — معاملةٌ ثانيةٌ (‏`<العمليّة>.publish`) تتحقّقُ أنّ الحجزَ ما زالَ لها وأنّ
+   *    رأسَ التاريخِ لم يتحرّك (‏CAS)، ثمّ تُلحقُ وتنشرُ وتُختَمُ بشاهدِها.
+   * وبلا حاجزٍ تجري الخطواتُ الثلاثُ تحتَ قفلِ الإصدار.
+   * @param operation - العمليّة
+   * @param reason - السبب
+   * @param command - الأمر
+   * @returns التوجيه الصادر
+   */
+  async #transitionAsync(
+    operation: 'halt' | 'resume',
+    reason: string,
+    command?: unknown,
+  ): Promise<HaltDirective> {
+    const barrier = this.#barrier;
+    if (barrier === null) {
+      return this.#underIssueLockAsync(async () => {
+        const prepared = await this.#prepareAsync(operation, reason, command);
+        const signature = await prepared.signer.signAsync(prepared.body);
+        return this.#commitAsync(operation, prepared, signature, command);
+      });
     }
-    if (current.problem === undefined) {
-      const pending = this.pendingConfirmations().filter((node) => node.alive);
-      if (pending.length > 0) {
-        throw new HaltError('HALT_NOT_CONFIRMED', {
+    const prepared = await barrier.run(operation, () =>
+      this.#prepareAsync(operation, reason, command),
+    );
+    const signature = await prepared.signer.signAsync(prepared.body);
+    return barrier.run(`${operation}.publish`, () =>
+      this.#commitAsync(operation, prepared, signature, command),
+    );
+  }
+
+  /**
+   * الخطوةُ الأولى: الفحصُ ثمّ حجزُ العهد.
+   * @param operation - العمليّة
+   * @param reason - السبب
+   * @param command - الأمر
+   * @returns الجسمُ المحجوزُ والموقِّعُ وما استُؤنِفَ منه
+   */
+  async #prepareAsync(
+    operation: 'halt' | 'resume',
+    reason: string,
+    command?: unknown,
+  ): Promise<{
+    body: HaltDirectiveBody;
+    signer: HaltAsyncSigner;
+    recoveredFrom: HaltProblem | null;
+  }> {
+    const current = this.read();
+    const refused = this.#requireRoyalCommand(command, operation, reason, current.epoch);
+    if (refused !== null) return this.#rejectAsync(refused, operation, command, current.epoch);
+    if (operation === 'halt') {
+      if (current.state === 'halted' && current.problem === undefined) {
+        throw new HaltError('HALT_ALREADY_HALTED', {
           epoch: current.epoch,
-          pending: pending.map((node) => node.nodeId),
+          reason: current.reason,
         });
       }
-    }
-    const directive = await this.#issueAsync('running', reason);
-    // `M11.04-F07`: والاستئنافُ يُشهَدُ عليه كما يُشهَدُ على الإيقافِ، فيبقى
-    // أعلى عهدٍ مقروءاً من السجلِّ المختومِ لا من ملفٍّ يُمحى.
-    if (this.#logAsync !== null) {
-      await this.#logAsync.appendSealed('halt.resumed', directive.kingId, {
-        epoch: directive.epoch,
-        reason: directive.reason,
-        recoveredFrom: current.problem ?? null,
-        commandId: this.#commandIdOf(command),
-      });
     } else {
-      this.#log?.append('halt.resumed', directive.kingId, {
-        epoch: directive.epoch,
-        reason: directive.reason,
-        recoveredFrom: current.problem ?? null,
-        commandId: this.#commandIdOf(command),
-      });
+      if (current.state !== 'halted') {
+        throw new HaltError('HALT_NOT_HALTED', { epoch: current.epoch });
+      }
+      if (current.problem === undefined) {
+        const pending = this.pendingConfirmations().filter((node) => node.alive);
+        if (pending.length > 0) {
+          throw new HaltError('HALT_NOT_CONFIRMED', {
+            epoch: current.epoch,
+            pending: pending.map((node) => node.nodeId),
+          });
+        }
+      }
+    }
+    const signer = this.#assertAsyncSigner();
+    const body = this.#directiveBody(operation === 'halt' ? 'halted' : 'running', reason, signer);
+    this.#reserve(body.epoch);
+    return { body, signer, recoveredFrom: current.problem ?? null };
+  }
+
+  /**
+   * الخطوةُ الثالثة: النشرُ بعدَ CAS، ثمّ الختمُ والشاهد.
+   * @param operation - العمليّة
+   * @param prepared - ما حُجِز
+   * @param prepared.body - الجسم
+   * @param prepared.recoveredFrom - ما استُؤنِفَ منه
+   * @param signature - التوقيع
+   * @param command - الأمر
+   * @returns التوجيه
+   */
+  async #commitAsync(
+    operation: 'halt' | 'resume',
+    prepared: { body: HaltDirectiveBody; recoveredFrom: HaltProblem | null },
+    signature: string,
+    command?: unknown,
+  ): Promise<HaltDirective> {
+    const { body } = prepared;
+    const directive = this.#publish({ ...body, hash: hashHaltBody(body), signature });
+    if (this.#sealEpoch !== null) await this.#sealEpoch();
+    // `M11.04-F07`: الشاهدُ المختومُ **يُنتظَرُ** لا يُطلَقُ ويُنسى. فإن سقطَ
+    // الإلحاقُ سقطَ النداءُ: إيقافٌ بلا شاهدٍ خارجَ البيانِ يُسترجَعُ عنه.
+    const event = operation === 'halt' ? 'halt.issued' : 'halt.resumed';
+    const data: Record<string, unknown> = { epoch: directive.epoch, reason: directive.reason };
+    if (operation === 'resume') data.recoveredFrom = prepared.recoveredFrom;
+    data.commandId = this.#commandIdOf(command);
+    if (this.#logAsync !== null) {
+      await this.#logAsync.appendSealed(event, directive.kingId, data);
+    } else {
+      this.#log?.append(event, directive.kingId, data);
     }
     return directive;
+  }
+
+  /**
+   * يُجري `fn` تحتَ قفلِ الإصدار (‏بلا حاجزٍ وحدَه).
+   * @param fn - القسمُ الحرج
+   * @returns ما أرجعَه
+   */
+  #underIssueLock<T>(fn: () => T): T {
+    if (this.#barrier !== null) return fn();
+    const release = this.#acquireIssueLock();
+    try {
+      return fn();
+    } finally {
+      release();
+    }
+  }
+
+  /**
+   * نظيرُه غيرُ المتزامن: القفلُ يبقى عبرَ الانتظار، فنداءٌ ثانٍ في العمليّةِ نفسِها يُرفَض.
+   * @param fn - القسمُ الحرج
+   * @returns ما أرجعَه
+   */
+  async #underIssueLockAsync<T>(fn: () => Promise<T>): Promise<T> {
+    const release = this.#acquireIssueLock();
+    try {
+      return await fn();
+    } finally {
+      release();
+    }
+  }
+
+  /**
+   * يأخذُ قفلَ الإصدارِ أو يرفضُ بـ`HALT_ISSUE_CONTENDED`. يُنشأُ القفلُ ملفّاً مؤقّتاً كاملاً
+   * ثمّ `link` إلى اسمِه (‏ذرّيٌّ: يفشلُ `EEXIST`)، فلا يُرى قفلٌ نصفُ مكتوب. وقفلُ عمليّةٍ ميّتةٍ
+   * يُكسَرُ بـ`rename` إلى اسمٍ فريد — فلا يكسرُه كاسرانِ معاً — ثمّ يُعادُ الأخذ.
+   * @returns مُحرِّرُ القفل
+   */
+  #acquireIssueLock(): () => void {
+    const path = this.file + HALT_ISSUE_LOCK_SUFFIX;
+    const token = `${process.pid}:${randomUUID()}\n`;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const temporary = `${path}.writing-${process.pid}-${randomUUID()}`;
+      const fd = openSync(temporary, 'wx');
+      try {
+        this.#writeAll(fd, token);
+      } finally {
+        closeSync(fd);
+      }
+      try {
+        linkSync(temporary, path);
+        return () => {
+          try {
+            if (readFileSync(path, 'utf8') === token) rmSync(path, { force: true });
+          } catch {
+            /* قفلٌ كُسِرَ أو زالَ: لا شيءَ يُحرَّر */
+          }
+        };
+      } catch (error) {
+        if ((error as { code?: string }).code !== 'EEXIST') throw error;
+      } finally {
+        rmSync(temporary, { force: true });
+      }
+      let holder: string;
+      try {
+        holder = readFileSync(path, 'utf8');
+      } catch (error) {
+        if ((error as { code?: string }).code === 'ENOENT') continue;
+        throw error;
+      }
+      const pid = Number.parseInt(holder.split(':')[0] ?? '', 10);
+      if (this.#pidAlive(pid))
+        throw new HaltError('HALT_ISSUE_CONTENDED', { detail: `قفلٌ بيدِ ${pid}` });
+      const stale = `${path}.stale-${process.pid}-${randomUUID()}`;
+      try {
+        renameSync(path, stale);
+      } catch (error) {
+        if ((error as { code?: string }).code === 'ENOENT') continue;
+        throw error;
+      }
+      const broken = readFileSync(stale, 'utf8');
+      rmSync(stale, { force: true });
+      // كُسِرَ قفلٌ حيٌّ أُخِذَ بينَ القراءةِ والكسر؟ صاحبُه يمضي وحدَه، وهذا يُرفَض.
+      const brokenPid = Number.parseInt(broken.split(':')[0] ?? '', 10);
+      if (broken !== holder && this.#pidAlive(brokenPid)) {
+        throw new HaltError('HALT_ISSUE_CONTENDED', { detail: `قفلٌ بيدِ ${brokenPid}` });
+      }
+    }
+    throw new HaltError('HALT_ISSUE_CONTENDED', {});
   }
 
   /**
@@ -1363,7 +1591,44 @@ export class HaltSwitch implements HaltGuard {
    * @returns النتيجة، ومعها موضع الانكسار وسببه إن وُجد
    */
   verifyHistory(): { ok: boolean; directives: number; problem?: HaltProblem; problemAt?: number } {
-    const directives = this.history();
+    const { last: _last, ...verdict } = this.#verifiedChain();
+    void _last;
+    return verdict;
+  }
+
+  /**
+   * السلسلةُ متحقَّقاً منها بصرامة، بذاكرةٍ على بصمةِ البايتاتِ وحدَها (‏`WL-663`).
+   * القاعدة: كلُّ سطرٍ مكتملٍ توجيهٌ صالح، وتجزئتُه تطابقُ جسمَه، ووصلتُه هي تجزئةُ سابقِه
+   * (‏أو `GENESIS_HALT`)، وعهدُه **أكبرُ** من عهدِ سابقِه، وتوقيعُه مقبول. الوصلةُ تكشفُ
+   * الحذفَ والإدراجَ وإعادةَ الترتيب؛ والعهدُ يُشترطُ تزايدُه لا تتابعُه، لأنّ العهدَ يُحجَزُ
+   * قبلَ التوقيعِ ولا يُعادُ توقيعُه (‏`LIVE-67`/`LIVE-71`): انقطاعٌ بعدَ الحجزِ يحرقُ عهداً
+   * فيبقى ثقباً **مشروحاً** لا كسراً. الذيلُ غيرُ المنتهي بسطرٍ جديدٍ إلحاقٌ لم يكتمل، فلا يُعَدّ.
+   * @returns الحكمُ وآخرُ توجيهٍ في السلسلةِ السليمة
+   */
+  #verifiedChain(): HaltChainVerdict {
+    const scan = this.#scanHistory();
+    if (this.#chainCache !== null && this.#chainCache.digest === scan.digest) {
+      return this.#chainCache.verdict;
+    }
+    const verdict = this.#checkChain(scan);
+    this.#chainCache = { digest: scan.digest, verdict };
+    return verdict;
+  }
+
+  /**
+   * @param scan - التاريخُ مقروءاً بصرامة
+   * @returns الحكم
+   */
+  #checkChain(scan: HaltHistoryScan): HaltChainVerdict {
+    const { directives } = scan;
+    if (scan.corruptAt !== null) {
+      return {
+        ok: false,
+        directives: directives.length,
+        problem: 'CORRUPT_HALT_HISTORY',
+        problemAt: scan.corruptAt,
+      };
+    }
     let previousHash = GENESIS_DIRECTIVE_HASH;
     let previousEpoch = 0;
     for (const [index, directive] of directives.entries()) {
@@ -1385,7 +1650,7 @@ export class HaltSwitch implements HaltGuard {
           problemAt: at,
         };
       }
-      if (directive.epoch !== previousEpoch + 1) {
+      if (directive.epoch <= previousEpoch) {
         return {
           ok: false,
           directives: directives.length,
@@ -1409,12 +1674,48 @@ export class HaltSwitch implements HaltGuard {
       previousHash = directive.hash;
       previousEpoch = directive.epoch;
     }
-    return { ok: true, directives: directives.length };
+    return {
+      ok: true,
+      directives: directives.length,
+      last: directives[directives.length - 1] ?? null,
+    };
   }
 
   /**
-   * تاريخ التوجيهات كما هو على القرص. الذيل المقطوع يُتجاوز (انقطاعٌ)، والوسط
-   * التالف يبقى ظاهراً في التحقق لا مسكوتاً عنه.
+   * يقرأُ التاريخَ بصرامة: السطرُ المكتملُ (‏منتهٍ بسطرٍ جديد) إمّا توجيهٌ وإمّا عطبٌ بموضعِه —
+   * لا يُتخطّى (‏`LIVE-72`). والسطرُ الفارغُ المكتملُ عطبٌ أيضاً: الكاتبُ لا يكتبُه.
+   * @returns التوجيهات، وموضعُ أوّلِ عطب، وبصمةُ البايتات
+   */
+  #scanHistory(): HaltHistoryScan {
+    let raw: Buffer;
+    try {
+      raw = readFileSync(this.historyFile);
+    } catch (error) {
+      if ((error as { code?: string }).code !== 'ENOENT') throw error;
+      return { directives: [], corruptAt: null, digest: 'absent' };
+    }
+    const digest = createHash('sha256').update(raw).digest('hex');
+    const parts = raw.toString('utf8').split('\n');
+    parts.pop();
+    const directives: HaltDirective[] = [];
+    for (const [index, line] of parts.entries()) {
+      let parsed: unknown;
+      try {
+        parsed = line.length === 0 ? null : JSON.parse(line);
+      } catch {
+        parsed = null;
+      }
+      const directive = parsed === null ? null : this.#asDirective(parsed);
+      if (directive === null) return { directives, corruptAt: index + 1, digest };
+      directives.push(directive);
+    }
+    return { directives, corruptAt: null, digest };
+  }
+
+  /**
+   * تاريخ التوجيهات كما هو على القرص — **عرضٌ متسامح** للتدقيقِ والأداة: الذيلُ المقطوعُ
+   * يُتجاوز، والسطرُ التالفُ يُتجاوزُ هنا وحدَه. الحكمُ ليس هنا: `read()` و`verifyHistory()`
+   * يقرآنِ بصرامةٍ فيُسمّيانِ العطبَ بموضعِه (‏`CORRUPT_HALT_HISTORY`، `WL-663`/`LIVE-72`).
    * @returns التوجيهات بترتيب صدورها
    */
   history(): HaltDirective[] {
@@ -1466,6 +1767,8 @@ export class HaltSwitch implements HaltGuard {
   #issue(state: HaltState, reason: string): HaltDirective {
     const signer = this.#assertSigner();
     const body = this.#directiveBody(state, reason, signer);
+    // `WL-663` (‏`LIVE-71`): الحجزُ قبلَ التوقيع — عهدٌ لا يُوقَّعُ قبلَ أن يُحجَز.
+    this.#reserve(body.epoch);
     return this.#publish({
       ...body,
       hash: hashHaltBody(body),
@@ -1474,23 +1777,11 @@ export class HaltSwitch implements HaltGuard {
   }
 
   /**
-   * نظيرُ `#issue` بتوقيعٍ غيرِ متزامنٍ داخلَ التوكن. نفسُ الجسمِ ونفسُ ترتيبِ
-   * النشرِ حرفاً بحرفٍ — مصدرٌ واحدٌ للجسمِ وللنشرِ، فلا يفترقُ توجيهٌ عتاديٌّ
-   * عن توجيهٍ برمجيٍّ في شيءٍ إلا في موضعِ المفتاح.
-   * @param state - الحالة المطلوبة
-   * @param reason - سببها
-   * @returns التوجيه
+   * يحجزُ العهد: يرفعُ ملفَّه والحدَّ الخارجيّ. لا تراجعَ عنه — انقطاعٌ بعدَه يحرقُ العهد.
+   * @param epoch - العهدُ المحجوز
    */
-  async #issueAsync(state: HaltState, reason: string): Promise<HaltDirective> {
-    const signer = this.#assertAsyncSigner();
-    const body = this.#directiveBody(state, reason, signer);
-    const directive = this.#publish({
-      ...body,
-      hash: hashHaltBody(body),
-      signature: await signer.signAsync(body),
-    });
-    if (this.#sealEpoch !== null) await this.#sealEpoch();
-    return directive;
+  #reserve(epoch: number): void {
+    this.#writeEpoch(epoch);
   }
 
   /**
@@ -1522,11 +1813,24 @@ export class HaltSwitch implements HaltGuard {
    */
   #publish(directive: HaltDirective): HaltDirective {
     const line = JSON.stringify(directive) + '\n';
-    // الترتيب مقصود: العهد يُرفع أولاً، ثم يُلحق التاريخ، ثم يُنشر التوجيه.
+    // `WL-663` (‏`LIVE-71`): CAS قبلَ الإلحاق — الحجزُ ما زالَ لهذا التوجيهِ (‏ملفُّ العهدِ عينُ
+    // عهدِه) ورأسُ التاريخِ ما زالَ سابقَه. وإلّا فقد سبقَ إصدارٌ آخر: يُرفَضُ هذا بالاسمِ، ولا
+    // يُلحَقُ توجيهٌ ثانٍ على أمرٍ واحد. (‏العهدُ رُفِعَ عندَ الحجزِ قبلَ التوقيع، لا هنا.)
+    const stored = this.#readEpochFile();
+    const head = this.#lastHistoryHash() ?? GENESIS_DIRECTIVE_HASH;
+    if (stored !== directive.epoch || head !== directive.previousDirectiveHash) {
+      throw new HaltError('HALT_ISSUE_CONTENDED', {
+        epoch: directive.epoch,
+        detail:
+          stored !== directive.epoch
+            ? `الحجزُ ${stored ?? 'غائب'} لا ${directive.epoch}`
+            : 'رأسُ التاريخِ تحرّك',
+      });
+    }
+    // الترتيب مقصود: العهد رُفِعَ أولاً (‏الحجز)، ثم يُلحق التاريخ، ثم يُنشر التوجيه.
     // فالانقطاع في أي موضع يترك حالةً **أشدّ إغلاقاً** لا أوسع: عهدٌ مرفوع
-    // بلا توجيه ⇒ `HALT_DIRECTIVE_MISSING` ⇒ موقوف. ولو نُشر التوجيه أولاً
+    // بلا توجيه ⇒ `STALE_HALT_DIRECTIVE` ⇒ موقوف. ولو نُشر التوجيه أولاً
     // لأمكن أن يُقرأ استئنافٌ لم يُثبَّت عهده بعد.
-    this.#writeEpoch(directive.epoch);
     this.#appendLine(this.historyFile, line);
     this.#writeAtomic(this.file, line);
     return directive;
@@ -1637,6 +1941,22 @@ export class HaltSwitch implements HaltGuard {
     const last = directives[directives.length - 1];
     const fromHistory = last === undefined ? 0 : last.epoch;
     return Math.max(stored, fromHistory);
+  }
+
+  /**
+   * ملفُّ العهدِ وحدَه (‏بلا الحدِّ الخارجيِّ ولا التاريخ) — لفحصِ الاتّساقِ في `read()`.
+   * @returns العهدُ المخزَّن، أو `null` إن غابَ أو تلف
+   */
+  #readEpochFile(): number | null {
+    let text: string;
+    try {
+      text = readFileSync(this.epochFile, 'utf8');
+    } catch (error) {
+      if ((error as { code?: string }).code !== 'ENOENT') throw error;
+      return null;
+    }
+    const raw = Number.parseInt(text.trim(), 10);
+    return Number.isInteger(raw) && raw > 0 ? raw : null;
   }
 
   /**
