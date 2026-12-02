@@ -1,0 +1,6 @@
+# tests 371
+# pass 367
+# fail 2
+# skipped 2
+not ok 3 - /home/user/workspace/xuux-655/tests/sim/freshness-nv/swtpm-nv-freshness.test.mjs
+not ok 4 - /home/user/workspace/xuux-655/tests/sim/freshness-nv/swtpm-nv-pinned-binding.test.mjs

@@ -1,0 +1,6 @@
+not ok 16 - R2-01k: مالكٌ حيٌّ سطرُ أوامرِه فارغٌ من النواة ⇒ لا توقّفَ ولا حذفَ ولا إشارة
+  expected: false
+  actual: true
+# pass 0
+# fail 1
+# skipped 29

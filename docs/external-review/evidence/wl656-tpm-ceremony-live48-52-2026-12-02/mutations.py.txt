@@ -1,0 +1,39 @@
+import sys,subprocess,shutil,re
+T='tests/sim/tpm-ceremony-wl416.test.mjs'; C='sim/tpm-ceremony/TpmCeremonyCore.cs'
+muts={
+ 'live48-old-guard':(T,[("""  if (left.length === 0) {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch (e) {
+      errors.push(e);
+    }
+  }""","  if (left.length === 0) rmSync(dir, { recursive: true, force: true });")],'^L10'),
+ 'live49-old-text':(C,[("            return sent == 0\n                ? before + \"; no state-changing command was sent in this run\"\n                : before + \"; \" + sent + \" state-changing command(s) were already sent in this run (see steps)\";",
+   "            return _nvGuardArmed ? \"before the next state-changing command (\" + nextCommand + \"); state-changing commands were already sent in this run (see steps)\" : \"before any state-changing command\";")],'^NV[2345]'),
+ 'live52-accept-unknown':(C,[("""                if (ctx == null || !ctx.TrySessionType(session, out type))
+                    throw new ResponseMalformedException("RESPONSE_POLICY_CONTEXT_UNKNOWN: session " + Hex.U32(session) + " at expiration=" + expiration, 0);
+                if (type == Tpm.SE_POLICY)""","""                if (ctx == null || !ctx.TrySessionType(session, out type)) type = Tpm.SE_TRIAL;
+                if (type == Tpm.SE_POLICY)""")],'^CTX:'),
+ 'live51-drop-more0':(C,[("""                if (more == 0 || n == 0) return set;
+                next = last + 1;
+            }
+            throw new CeremonyFailedException("NV_HANDLE_ENUMERATION_INCOMPLETE\"""","""                if (n == 0) return set;
+                next = last + 1;
+            }
+            throw new CeremonyFailedException("NV_HANDLE_ENUMERATION_INCOMPLETE\"""")],'^M0'),
+}
+name=sys.argv[1]; f,reps,pat=muts[name]
+src=open(f).read(); shutil.copy(f,'/tmp/w656/bak')
+m=src
+for a,b in reps:
+    assert m.count(a)==1,(name,a[:60]); m=m.replace(a,b)
+open(f,'w').write(m)
+try:
+    r=subprocess.run(['/tmp/w656/sim.sh',T],env={**__import__('os').environ,'NODE_TEST_NAME_PATTERN':''},capture_output=True,text=True) if False else None
+    r=subprocess.run(['bash','-c',f"/tmp/w656/sim.sh '{T}' 2>&1"],capture_output=True,text=True,
+       env={**__import__('os').environ})
+finally:
+    shutil.copy('/tmp/w656/bak',f)
+out=r.stdout
+open(f'/tmp/w656/mut-{name}.log','w').write(out)
+print(name, [l for l in out.splitlines() if re.match(r'^(not ok|# (pass|fail))',l)])

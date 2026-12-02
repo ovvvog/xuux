@@ -110,6 +110,11 @@ namespace Xuux.TpmCeremony.Tests
         private bool _defineLost;
         private uint _plantedNv;       // فهرسُ NV المزروعُ فعليًّا على المحاكي (WL-416) — منشئُ النقلِ لا البروفة.
         private int _nvInvCount;      // عددُ طلباتِ جردِ NV المُعالجة (وضعُ nv-appear-midrun).
+        // WL-656 (LIVE-51): وضعُ inventory-more0-nonempty — فهرسانِ حقيقيّانِ يُحجَبُ ثانيهما فتبقى الصفحةُ غيرَ
+        // فارغةٍ (count ≥ 1) و more=0 كما ردَّ المحاكي؛ فشرطُ التوقّفِ لا يتحقّقُ إلّا بفرعِ more == 0. ويُعَدُّ كلُّ طلبِ
+        // صفحةِ جردِ NV تاليةٍ (بدءٌ غيرُ 0x01000000) — الأصلُ لا يطلبُ صفحةً بعدَ more=0.
+        private uint _plantedNvKept;
+        public int NvFollowUpPages;
 
         // فهرسٌ حقيقيٌّ مزروعٌ على المحاكي بأمرِ NV_DefineSpace عبرَ النقلِ الداخليّ (قبلَ بدءِ البروفةِ):
         // النقلُ هو مَن يعرّفُه ويملكُه في هذهِ الجولةِ — البروفةُ نفسُها لم تُنشئهُ ولا تعرفُهُ. يستعملُ
@@ -136,6 +141,12 @@ namespace Xuux.TpmCeremony.Tests
             // nv-preseed-unattributable داخلَهُ) — التعريفُ من النقلِ لا من خطواتِ البروفةِ.
             if (mode == "inventory-more0-hide") _plantedNv = 0x01000001;
             if (mode == "nv-preseed-unattributable") _plantedNv = 0x01807777;
+            if (mode == "inventory-more0-nonempty") { _plantedNv = 0x01000003; _plantedNvKept = 0x01000001; }
+            if (_plantedNvKept != 0)
+            {
+                Resp k = Resp.Parse(inner.Transmit(Cmd.NvDefineSpace(new byte[0], new byte[0], PlantedNvPublic(_plantedNvKept))), 0, Tpm.ST_SESSIONS, 1, new bool[] { true });
+                if (k.Rc != 0) throw new InvalidOperationException("planted (kept) NV define failed rc=" + Hex.U32(k.Rc));
+            }
             if (_plantedNv != 0)
             {
                 Resp d = Resp.Parse(inner.Transmit(Cmd.NvDefineSpace(new byte[0], new byte[0], PlantedNvPublic(_plantedNv))), 0, Tpm.ST_SESSIONS, 1, new bool[] { true });
@@ -702,12 +713,13 @@ namespace Xuux.TpmCeremony.Tests
             // inventory-more0-hide: يُحجبُ الفهرسُ المزروعُ وحدهُ من صفحاتِ جردِ NV — بقيةُ الصفحةِ كما ردّها
             // المحاكي (المقابضُ الأخرى و more كما هي)؛ فالردُّ الصحيحُ البنيةِ الذي يُعلنُ more=0 ليس برهانَ
             // خلوٍّ: الاختبارُ يُثبتُ وجودَ الفهرسِ بجردٍ مباشرٍ بعدَ البروفةِ.
-            if (rc == 0 && _mode == "inventory-more0-hide" && cc == Tpm.CC_GetCapability)
+            if (rc == 0 && (_mode == "inventory-more0-hide" || _mode == "inventory-more0-nonempty") && cc == Tpm.CC_GetCapability)
             {
                 Rd c = new Rd(command); c.U16(); c.U32(); c.U32(); uint cap = c.U32(); uint prop = c.U32();
                 if (cap == 1 && prop >= 0x01000000u && prop < 0x02000000u)
                 {
                     Changes++;
+                    if (prop != 0x01000000u) NvFollowUpPages++;
                     // إعادةُ كتابةِ الردّ: تحليلُ المعاملاتِ وإسقاطُ الفهرسِ المزروعِ فقطْ وحفظُ more كما ردّ.
                     return RewriteNoSessionsParams(raw, 0, delegate(byte[] prm)
                     {
@@ -1087,9 +1099,16 @@ namespace Xuux.TpmCeremony.Tests
                     object[] sa = new object[] { ps, null };
                     bool sessionKnown = (bool)trySessionType.Invoke(ctx, sa);
                     lines.Add("policy-session: known=" + sessionKnown + " type=" + (byte)sa[1]);
-                    byte[] sg = RequireOk(t, Cmd.Sign(key, new byte[0], Policy.AHash(nonce, 0)), "sign-ahash");
+                    // WL-656 (LIVE-52 الشقّ 2): expiration سالبٌ ⇒ تذكرةٌ حقيقيّةٌ يفحصُها المخطّطُ بسياقِ الجلسة
+                    // (TrySessionType)؛ ‎-600 ث لا تُنهي الجلسةَ قبلَ الأمرِ المفوِّز. الردُّ الحقيقيُّ يُحفَظُ لإعادةِ فحصِه.
+                    const int PolicyExpiration = -600;
+                    byte[] sg = RequireOk(t, Cmd.Sign(key, new byte[0], Policy.AHash(nonce, PolicyExpiration)), "sign-ahash");
                     Rd sig = new Rd(Params(sg, 0)); sig.U16(); sig.U16(); byte[] r = sig.B2B(); byte[] s = sig.B2B();
-                    RequireOk(t, Cmd.PolicySigned(key, ps, nonce, 0, r, s), "policysigned");
+                    byte[] psCmd = Cmd.PolicySigned(key, ps, nonce, PolicyExpiration, r, s);
+                    byte[] psParams = Params(RequireOk(t, psCmd, "policysigned"), 0);
+                    string psBefore = "ACCEPT";
+                    try { check.Invoke(null, new object[] { Tpm.CC_PolicySigned, psCmd, psParams, ctx }); }
+                    catch (System.Reflection.TargetInvocationException e) { psBefore = "REJECT " + e.InnerException.Message; }
                     RequireOk(t, Cmd.PolicyCommandCode(ps, Tpm.CC_NV_Increment), "policycommandcode");
                     // الأمرُ المُفوِّزُ الناجحُ يستهلكُ الجلسةَ (continueSession=0 في PolicyAuth):
                     RequireOk(t, Cmd.NvIncrement(0x01807700, Cmd.PolicyAuth(ps, new byte[32])), "authorized-increment");
@@ -1099,6 +1118,11 @@ namespace Xuux.TpmCeremony.Tests
                     object[] ca = new object[] { ps, null };
                     bool sessionTypeRemoved = !((bool)trySessionType.Invoke(ctx, ca));
                     lines.Add("consumed: sessionGoneImmediately=" + sessionGone + " contextRemoved=" + sessionTypeRemoved);
+                    // الردُّ الحقيقيُّ نفسُه بعدَ زوالِ سياقِ الجلسةِ المستهلَكة ⇒ رفضٌ مسمّى لا قبولٌ افتراضيّ.
+                    string psAfter = "ACCEPT";
+                    try { check.Invoke(null, new object[] { Tpm.CC_PolicySigned, psCmd, psParams, ctx }); }
+                    catch (System.Reflection.TargetInvocationException e) { psAfter = "REJECT " + e.InnerException.Message; }
+                    lines.Add("consumed-policy-response: before=" + psBefore + " after=" + psAfter);
                 }
                 finally { RequireOk(t, Cmd.NvUndefineSpace(new byte[0], 0x01807700), "anchor-undefine"); }
             }
