@@ -68,9 +68,25 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+      # ‏`WL-662` البند 6: خادمٌ أقدمُ من الأدنى المدعومِ (‏16) **حقيقيّ** — `tests/persistence/min-server-wl662.test.mjs`
+      # يُثبتُ أنّ الهجرةَ والاستعادةَ ترفضانِه برمزٍ قبلَ أيِّ لمس (‏كانت الاستعادةُ على 15 تنجحُ بمخطّطٍ لا يعمل). لا بياناتَ فيه.
+      postgres_legacy:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: state
+          POSTGRES_PASSWORD: state
+          POSTGRES_DB: state
+        ports:
+          - 5415:5432
+        options: >-
+          --health-cmd "pg_isready -U state -d state"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
 
     env:
       DATABASE_URL: postgresql://state:state@127.0.0.1:5432/state
+      XUUX_LEGACY_PG_URL: postgresql://state:state@127.0.0.1:5415/postgres
 
     steps:
       - name: جلب المستودع
