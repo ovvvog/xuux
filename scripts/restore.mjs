@@ -22,6 +22,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { Transform } from 'node:stream';
 import { performance } from 'node:perf_hooks';
 import pg from 'pg';
 import { fileURLToPath } from 'node:url';
@@ -120,6 +121,13 @@ const COMMIT_ACK_TIMEOUT_MS = envMs('RESTORE_COMMIT_ACK_TIMEOUT_MS', 60_000);
  * - **الضخُّ نفسُه** لا حدَّ زمنيّاً له (‏طولُه مشروع)؛ انقطاعٌ حقيقيٌّ فيه تكشفُه TCP: ‏`keepalives` و`tcp_user_timeout`
  *   للعميل (‏رابطُ psql، ما لم يُعيِّنْها المستخدم) وللخادم (‏`SET tcp_*` للجلسة) — `RESTORE_TCP_USER_TIMEOUT_MS`،
  *   افتراضيّاً 60000. **غيرُ مُختبَرٍ بوسيطِ الأعطاب** (‏وصلاتُه TCP حيّة)؛ دفاعٌ للشبكةِ الحقيقيّة.
+ *
+ * ‏`WL-654` (‏مراجعةُ #662، 7–8) — **معنى الحدّ:** مهلةُ **خمولٍ منذُ آخرِ تقدّم**، لا مهلةٌ جداريّةٌ للاستعادة: خارجَ الضخِّ
+ * منذُ إرسالِ العبارةِ حتى ردِّها (‏`PsqlSession`)، وداخلَه منذُ آخرِ بايتٍ من `pg_restore` أو آخرِ `drain` لمدخلِ psql
+ * (‏`WL-651`). فهو حدٌّ لأطولِ عبارةٍ واحدة، لا لمجموعِها (‏يُثبِتُه اختبارُ «تقدّمٍ متقطّع» في `restore-session-timeouts`).
+ * **القيمةُ 600000 مقيسة** (‏`scripts/bench/restore-step-durations.mjs`، `docs/ops/wl654-live78-server-side-cleanup-2026-12-02.md`):
+ * أطولُ عبارةٍ بصمةُ المحتوى (‏`R101`)، خطّيّةٌ ≈ 7 µs/صفّ على نواتَين — 21.6 ث عندَ 3,000,000 صفّ، و7.9 ث عندَ 1,000,000 تحتَ
+ * ضغطِ قرص؛ فالحدُّ يغطّي ~80 مليونَ صفٍّ هنا، وما يكلّفُه حدٌّ أطولُ هو زمنُ الإخفاقِ في عطلٍ لا سلامةُ البيانات.
  */
 const STEP_TIMEOUT_MS = envMs('RESTORE_STEP_TIMEOUT_MS', 600_000);
 const TCP_USER_TIMEOUT_MS = envMs('RESTORE_TCP_USER_TIMEOUT_MS', 60_000);
@@ -158,6 +166,80 @@ const SERVER_TCP_LIMITS = [
  * موروثاً أقصرَ من حدِّ القفلِ يُحوِّلُ انتظارَ استعادةٍ أخرى `57014` لا `RESTORE_TARGET_BUSY`. حدودُنا للعميلِ قائمةٌ لكلِّ عبارة.
  */
 const ADMIN_SESSION_NEUTRAL = ['SET idle_session_timeout = 0', 'SET statement_timeout = 0'];
+/**
+ * ‏`WL-654` (‏`LIVE-78`، مراجعةُ #662 البندُ 1 — مقيس): وسيطٌ يُبقي مقابسَه حيّةً ويبتلعُ البياناتِ (‏`thenStallAll`) بعدَ قتلِ
+ * psql: الأداةُ تفشلُ بحدِّها، لكنّ **الخادمَ** أبقى خلفيّةَ psql «idle in transaction» (‏أقفالُها) وجلسةَ الإدارةِ حاملةً قفلَ
+ * `WL-627` طوالَ 25 ث رُصِدت — حتى أُغلِقَ الوسيط. لا تنظيفَ من العميلِ هنا (‏كلُّ وصلةٍ جديدةٍ تُبتلَعُ أيضاً)، ولا تُنقِذُ TCP
+ * (‏المقبسُ إلى الوسيطِ سليم). فالحدودُ **عندَ الخادم**، كلٌّ بقيمةٍ لا تسبقُ حدَّ العميلِ المقابل:
+ * - **الضخّ:** خرجُ `pg_restore` يُصفِّرُ `idle_in_transaction_session_timeout` في مقدّمته؛ يُعادُ ضبطُه **بعدَ المقدّمة** إلى
+ *   `PUMP_IDLE_TX_TIMEOUT_MS` = الأكبرُ من حدِّ الخمولِ وحدِّ توقّفِ الضخّ (‏خمولٌ مشروعٌ للخادمِ أثناءَ الضخِّ = `pg_restore`
+ *   بطيء، وحدُّه عندَ العميلِ حدُّ التوقّف) ⇒ الخادمُ لا يقطعُ ضخّاً كانَ العميلُ سيُبقيه.
+ * - **وصلةُ الإدارة:** ‏`idle_session_timeout` = حدُّ الخمول، ونبضةُ `SELECT 1` كلَّ ربعِه طوالَ الحجز ⇒ عميلٌ غائبٌ (‏ماتَ أو
+ *   انحجبَ) يُحرَّرُ قفلُه خلالَ الحدّ. فقدُه والعميلُ حيٌّ يُكشَفُ قبلَ `COMMIT` (‏`assertTargetLock`، ‏`WL-641`) فلا التزامَ بلا قفل.
+ * - **عبارةٌ طويلةٌ والعميلُ ماتَ والوصلةُ مباشرة:** ‏`client_connection_check_interval` ⇒ الخادمُ يكشفُ إغلاقَ المقبسِ أثناءَ
+ *   العبارةِ (‏كانت `pg_sleep` لا تنتهي تبقى ممسكةً بأقفالِها بعدَ قتلِ psql). **لجلسةِ psql وحدَها** (‏كلُّ ما فيها داخلَ
+ *   المعاملة، فالإجهاضُ آمن). **لا لوصلةِ الإدارة:** فيها `DROP DATABASE` غيرُ معاملاتيّ — قيسَ تحتَ ضغطِ القرص أنّ الأداةَ حينَ
+ *   تتخلّى عنه بميزانيّةِ الحذفِ وتُغلِقُ الوصلةَ يُجهِضُه الخادمُ فتبقى القاعدة (‏1/10)، وبدونِه يُتِمُّه.
+ * **قيدٌ باقٍ (‏مقيسٌ ومُعلَن):** عبارةٌ **نشطةٌ** (‏`COPY` ينتظرُ بياناتِه) خلفَ وسيطٍ حيٍّ يبتلعُ — لا حدَّ عندَ الخادمِ دونَ طولِ
+ * العبارةِ المشروع؛ تبقى حتى يسقطَ مقبسُ الوسيط. الأداةُ تفشلُ بلا `COMMIT` ولا `[RESTORE_OK]`، وتقولُ ذلك.
+ */
+const PUMP_IDLE_TX_TIMEOUT_MS = Math.max(IDLE_TX_TIMEOUT_MS, PUMP_STALL_TIMEOUT_MS);
+const ADMIN_IDLE_TIMEOUT_MS = IDLE_TX_TIMEOUT_MS;
+const ADMIN_HEARTBEAT_MS = Math.max(100, Math.floor(ADMIN_IDLE_TIMEOUT_MS / 4));
+const CLIENT_CHECK_INTERVAL_MS = 1_000;
+/**
+ * ‏`client_connection_check_interval` (‏PG ≥ 14) غيرُ مدعومٍ على كلِّ منصّاتِ الخادم (‏خطأٌ عندَ ضبطِه): يُحاوَلُ ولا يُفشِلُ الجلسة.
+ */
+const CLIENT_CHECK_STATEMENT = `DO $xuux$ BEGIN PERFORM pg_catalog.set_config('client_connection_check_interval', '${CLIENT_CHECK_INTERVAL_MS}', false); EXCEPTION WHEN OTHERS THEN NULL; END $xuux$`;
+
+/** سطرُ مقدّمةِ خرجِ `pg_restore` النصّيّ: فارغ، تعليق، أمرُ psql (‏`\restrict`)، `SET`، `set_config`. */
+const PREAMBLE_LINE = /^(?:$|--|\\|SET |SELECT pg_catalog\.set_config\()/u;
+const PREAMBLE_MAX_BYTES = 1 << 20;
+
+/**
+ * ‏`WL-654`: يُدرِجُ `statement` في خرجِ `pg_restore` **بعدَ مقدّمتِه** (‏سطورِ `SET` الأولى التي تُصفِّرُ الحدود) وقبلَ أوّلِ
+ * عبارةٍ من الأرشيف — حدُّ سطرٍ وعبارة، لا داخلَ بياناتِ `COPY` (‏لا `COPY` قبلَ أوّلِ مدخلٍ من الفهرس). البايتاتُ تمرُّ كما هي
+ * (‏`latin1` يحفظُها). مقدّمةٌ أطولُ من `PREAMBLE_MAX_BYTES` بلا نهاية ⇒ خطأ (‏يفشلُ الضخُّ بلا `COMMIT`) لا إدراجٌ في موضعٍ مجهول.
+ * مُصدَّرةٌ لاختبارِها مباشرة.
+ * @param {string} statement
+ */
+export function insertAfterPreamble(statement) {
+  let head = '';
+  let done = false;
+  /** @param {string} text @returns {number | null} */
+  const preambleEnd = (text) => {
+    let at = 0;
+    for (;;) {
+      const nl = text.indexOf('\n', at);
+      if (nl < 0) return null;
+      if (!PREAMBLE_LINE.test(text.slice(at, nl))) return at;
+      at = nl + 1;
+    }
+  };
+  return new Transform({
+    transform(chunk, _encoding, callback) {
+      if (done) return callback(null, chunk);
+      head += Buffer.from(chunk).toString('latin1');
+      const at = preambleEnd(head);
+      if (at === null) {
+        if (Buffer.byteLength(head, 'latin1') <= PREAMBLE_MAX_BYTES) return callback();
+        return callback(
+          new Error(`مقدّمةُ خرجِ pg_restore لم تنتهِ خلالَ ${PREAMBLE_MAX_BYTES} بايت`),
+        );
+      }
+      done = true;
+      const out = Buffer.from(`${head.slice(0, at)}${statement}\n${head.slice(at)}`, 'latin1');
+      head = '';
+      return callback(null, out);
+    },
+    flush(callback) {
+      if (done) return callback();
+      done = true;
+      const sep = head === '' || head.endsWith('\n') ? '' : '\n';
+      return callback(null, Buffer.from(`${head}${sep}${statement}\n`, 'latin1'));
+    },
+  });
+}
 
 /**
  * نتيجةُ التحقّقِ من المحتوى (‏`WL-606`). `VERIFIED`: بصمةُ المستعادِ طابقت بصمةَ لقطةِ النسخِ ضمنَ
@@ -804,8 +886,28 @@ async function restoreVerifiedArchive(options, url, verified) {
     );
   }
   admin.on('error', () => undefined);
+  /** @type {NodeJS.Timeout | undefined} */
+  let heartbeat;
   try {
     await lockTarget(admin, options.database);
+    // ‏`WL-654`: حدٌّ عندَ الخادمِ لعميلٍ غائب (‏انظرْ `ADMIN_IDLE_TIMEOUT_MS`) — النبضةُ قبلَ الضبط، ونبضةٌ واحدةٌ معلّقةٌ على الأكثر.
+    /** @type {Promise<unknown> | null} */
+    let beating = null;
+    heartbeat = setInterval(() => {
+      if (beating !== null) return;
+      beating = admin
+        .query(
+          /** @type {import('pg').QueryConfig} */ (
+            /** @type {unknown} */ ({ text: 'SELECT 1', query_timeout: STEP_TIMEOUT_MS })
+          ),
+        )
+        .catch(() => undefined)
+        .finally(() => {
+          beating = null;
+        });
+    }, ADMIN_HEARTBEAT_MS);
+    heartbeat.unref();
+    await admin.query(`SET idle_session_timeout = '${ADMIN_IDLE_TIMEOUT_MS}ms'`);
     const { created, oid } = await ensureDatabase(admin, options.database);
     const targetUrl = urlForDatabase(url, options.database);
     try {
@@ -851,6 +953,7 @@ async function restoreVerifiedArchive(options, url, verified) {
       throw error;
     }
   } finally {
+    clearInterval(heartbeat);
     await closeAdmin(adminPool, admin);
   }
 }
@@ -1023,6 +1126,8 @@ async function restoreInOneTransaction(options, targetUrl, verified, tools) {
   let commitSent = false;
   /** @type {string | null} */
   let xid = null;
+  /** @type {string | null} */
+  let backendPid = null;
   const started = process.hrtime.bigint();
   /** @type {'VERIFIED' | 'NO_DIGEST'} */
   let contentVerification = CONTENT_VERIFICATION.NO_DIGEST;
@@ -1034,11 +1139,15 @@ async function restoreInOneTransaction(options, targetUrl, verified, tools) {
         `SET idle_in_transaction_session_timeout = '${IDLE_TX_TIMEOUT_MS}ms';\n` +
         // ‏`WL-641`: قبلَ `BEGIN` الجلسةُ خارجَ معاملة؛ موروثُ `idle_session_timeout` لا يُنهيها بينَ عبارتَين.
         'SET idle_session_timeout = 0;\n' +
-        SERVER_TCP_LIMITS.map((statement) => `${statement};\n`).join(''),
+        SERVER_TCP_LIMITS.map((statement) => `${statement};\n`).join('') +
+        // ‏`WL-654`: عبارةٌ لا تنتهي والعميلُ ماتَ ⇒ الخادمُ يكشفُ إغلاقَ المقبس (‏`pg_restore` لا يمسُّ هذا الإعداد).
+        `${CLIENT_CHECK_STATEMENT};\n`,
     );
     await session.mark('BEGIN');
     const ident = await session.mark(null, `pg_catalog.pg_current_xact_id()::text`);
     xid = ident;
+    // ‏`WL-654`: رقمُ الخلفيّةِ للتنبيهِ أدناه إن لم يُؤكَّدْ إجهاضُها.
+    backendPid = await session.mark(null, 'pg_catalog.pg_backend_pid()::text');
     // فحصُ النظافةِ داخلَ المعاملة (‏كانَ قبلَها وحدَه): ‏`state` أو دفترٌ أُنشئا بينَ الفحصِ و`BEGIN` لا يُخلَطانِ بالمستعاد.
     const contents = await targetContents(session);
     if ((contents.hasState || contents.hasLedger) && !options.force) {
@@ -1079,9 +1188,28 @@ async function restoreInOneTransaction(options, targetUrl, verified, tools) {
       restoreProcess.on('error', () => resolve(1));
       restoreProcess.on('close', (code) => resolve(code ?? 1));
     });
-    restoreProcess.stdout.pipe(child.stdin, { end: false });
+    // ‏`WL-654`: حدُّ خمولِ الخادمِ يُعادُ بعدَ مقدّمةِ `pg_restore` (‏التي تُصفِّرُه) — انظرْ `PUMP_IDLE_TX_TIMEOUT_MS`.
+    const preamble = insertAfterPreamble(
+      `SET idle_in_transaction_session_timeout = '${PUMP_IDLE_TX_TIMEOUT_MS}ms';`,
+    );
+    let preambleError = /** @type {Error | null} */ (null);
+    preamble.on('error', (error) => {
+      preambleError = error;
+      child.kill('SIGKILL');
+      restoreProcess.kill('SIGKILL');
+    });
+    restoreProcess.stdout.pipe(preamble).pipe(child.stdin, { end: false });
+    // ‏الترتيبُ في مدخلِ psql: لا عبارةَ للأداةِ قبلَ آخرِ بايتٍ من خرجِ `pg_restore` — خروجُه لا يكفي، فالمحوِّلُ قد يُمسِكُ
+    // بقيّةً بعدَه؛ يُنتظَرُ `end` المحوِّلِ (‏كلُّ ما فيه كُتِبَ في `child.stdin`) أو موتُ psql.
+    const pumped = new Promise((resolve) => {
+      preamble.on('end', resolve);
+      preamble.on('error', resolve);
+      void session.exited.then(resolve);
+    });
     // ‏psql إن خرجَ (‏عبارةٌ سقطت) فلا قارئَ للأنبوب: يُقتَلُ `pg_restore` كي لا يعلقَ عليه.
     void session.exited.then(() => {
+      preamble.unpipe();
+      preamble.resume();
       restoreProcess.stdout.unpipe();
       restoreProcess.stdout.resume();
       restoreProcess.kill('SIGKILL');
@@ -1115,6 +1243,7 @@ async function restoreInOneTransaction(options, targetUrl, verified, tools) {
       Math.min(1_000, PUMP_STALL_TIMEOUT_MS, STEP_TIMEOUT_MS),
     );
     const restoreCode = /** @type {number} */ (await restoreExit);
+    await pumped;
     clearInterval(stallWatch);
     restoreProcess.stdout.off('data', markProgress);
     child.stdin.off('drain', markProgress);
@@ -1128,6 +1257,12 @@ async function restoreInOneTransaction(options, targetUrl, verified, tools) {
       throw new RestoreError(
         RESTORE_ERRORS.COMMAND_FAILED,
         `توقّفَ خرجُ pg_restore ${stalledMs} ms (‏حدُّ التوقّف ${PUMP_STALL_TIMEOUT_MS} ms) وpsql ينتظرُ المزيد — قُتِلا بلا COMMIT: الهدفُ كما كان.`,
+      );
+    }
+    if (preambleError !== null) {
+      throw new RestoreError(
+        RESTORE_ERRORS.COMMAND_FAILED,
+        `${/** @type {Error} */ (preambleError).message} — قُتِلا بلا COMMIT: الهدفُ كما كان.`,
       );
     }
     if (!session.alive) throw session.failure();
@@ -1263,8 +1398,15 @@ async function restoreInOneTransaction(options, targetUrl, verified, tools) {
     if (!commitSent) {
       // ‏لا `COMMIT` أُرسِل ⇒ الخادمُ يُجهِضُ. يُنتظَرُ حسمُه كي لا يُرى الهدفُ (‏أو يُحذَفَ المُنشأُ) والخلفيّةُ
       // بعدُ ممسكةٌ بأقفالِها.
-      if (xid !== null) await settleTransaction(targetUrl, xid);
-      throw namedFailure(error, session);
+      const settled = xid === null ? 'aborted' : await settleTransaction(targetUrl, xid);
+      const failure = namedFailure(error, session);
+      // ‏`WL-654` (‏`LIVE-78`، قيدٌ مقيس): عبارةٌ نشطةٌ (‏`COPY` ينتظرُ بياناتِه) خلفَ وسيطٍ يُبقي المقبسَ حيّاً ويبتلع — لا حدَّ
+      // عندَ الخادمِ يُنهيها، ووصلةُ الحسمِ نفسُها قد تُبتلَع. الذرّيّةُ قائمةٌ (‏لا `COMMIT` أُرسِل)، لكنّ الأقفالَ قد تبقى:
+      // يُقالُ ذلك صراحةً بدلَ «كما كان» وحدَها.
+      if (settled !== 'aborted') {
+        failure.message += ` — تنبيه: الخادمُ لم يُؤكِّدْ إجهاضَ المعاملة ${xid} خلالَ ${SETTLE_TIMEOUT_MS} ms (‏الحال: ${settled ?? 'تعذّرَ السؤال'}): خلفيّتُها (‏pid ${backendPid ?? '؟'}) قد تبقى ممسكةً بأقفالِ الهدفِ حتى يسقطَ مقبسُها (‏وسيطٌ يُبقيه حيّاً). لا COMMIT أُرسِلَ فلن تلتزم. تحقّقْ: SELECT pid, state FROM pg_stat_activity WHERE application_name = 'xuux-restore'؛ وأنهِها إن بقيت: SELECT pg_terminate_backend(${backendPid ?? 'pid'}).`;
+      }
+      throw failure;
     }
     // ‏`COMMIT` أُرسِلَ ولم يُؤكَّد: الحسمُ من الخادم.
     const status = xid === null ? null : await settleTransaction(targetUrl, xid);

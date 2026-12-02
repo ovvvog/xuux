@@ -31,6 +31,38 @@
 - **الملفات المتأثرة:** `docs/decisions/WL-647-doc26-editorial-decisions.md`، `docs/roadmap/06-debt-register.md`، `docs/ops/evidence/wl655-doc26-recount-2026-12-02/`، `docs/roadmap/05-work-log.md`، `PROJECT_STATUS.md`، `docs/HANDOFF.md`.
 - **الـcommit:** يُسجَّلُ في الطلب.
 - **الأثر:** من يقرأُ `DOC-26` لا يجدُ قراراً منسوباً إلى المالكِ وهو محسوم، ويعرفُ ما أُغلِقَ بإعادةِ تحقّقٍ وما بالوراثة، وأنّ «مُستعاد» يعني «على التكامل».
+### [2026-12-02] — WL-654 — **`LIVE-78`: الخادمُ يُحرِّرُ الجلسةَ والقفلَ بعدَ موتِ العميلِ والوسيطُ حيٌّ يبتلع (‏كانا باقيَين حتى إغلاقِه)؛ حدُّ الخطوةِ خمولٌ منذُ آخرِ تقدّمٍ وقيمتُه 600000 مقيسةٌ حتى 3 ملايينِ صفّ؛ قيدُ `COPY` النشطِ مُعلَن**
+
+- **المنفِّذ:** Perplexity Computer (‏Claude Opus 5.5) بتفويضِ المالكِ الشامل وتوجيهِ 2026-12-02 (‏أوّلاً). تغييرٌ عالي الخطورة (‏الاستعادةُ والقفل) بمراجعةِ المنفِّذِ وحدَه: لا نموذجَ من عائلةٍ أخرى متاح — قيدٌ مُعلَن.
+- **المسار والخطوة:** فرعُ `wl-654-live78-server-side-cleanup` فوقَ فرعِ التكامل. `main@a5af34f5` و`#545` لم يُمسّا؛ لا هجرةَ ولا نشر.
+- **الحالةُ بعدَ العمل:** 🟡 في طلبٍ إلى فرعِ التكامل.
+- **ما تمَّ فعلاً:**
+  1. **القياس:** الوسيطُ يبتلعُ بعدَ قتلِ psql ويبقى مفتوحاً: خلفيّةُ psql `idle in transaction` وقفلُ الهدفِ على وصلةِ الإدارةِ باقيانِ 25 ث حتى إغلاقِه (‏مقدّمةُ `pg_restore` تُصفِّرُ حدَّ الخمول؛ والإدارةُ بلا حدّ). «فجوةُ ~15 ث» = `settleTransaction` (‏10 ث) عبرَ وصلةٍ مبتلَعة.
+  2. **الإصلاح (‏`scripts/restore.mjs`):** حدُّ الخمولِ يُعادُ بعدَ مقدّمةِ `pg_restore` (‏`insertAfterPreamble`، = الأكبرُ من حدِّ الخمولِ وحدِّ التوقّف)؛ `idle_session_timeout` لوصلةِ الإدارةِ بنبضةِ `SELECT 1`؛ `client_connection_check_interval` لجلسةِ psql وحدَها؛ تنبيهٌ بـ`pid` إن لم يُؤكِّدِ الخادمُ الإجهاض. ترتيبُ المحوِ والالتزامِ وملكيّةُ القفلِ لم تتغيّر.
+  3. **حدُّ الخطوة:** مهلةُ خمولٍ منذُ آخرِ تقدّم (‏اختبارُ «تقدّمٍ متقطّع»: 4×2 ث بحدِّ 5 ث تمرّ، وعبارةٌ لا تنتهي تُقطَعُ بخمولٍ في [5000، 7500] ms)؛ القيمةُ 600000 تبقى بقياسِ `scripts/bench/restore-step-durations.mjs` (‏أطولُ عبارةٍ البصمة: 2.9/6.1/12.7/21.6 ث عندَ 0.5/1/2/3 ملايينِ صفّ، و7.9 ث عندَ مليونٍ تحتَ ضغطِ قرص).
+  4. **العمليّاتُ والملفّاتُ المؤقّتة:** `runCli` (‏`tests/helpers/restore-admin-cli.mjs`) يرصدُ أعضاءَ مجموعةِ الأداةِ قبلَ القتلِ الوقائيّ و`TMPDIR` خاصّاً؛ `assertBoundedFailure` يُوكِّدُ أنْ لا يتيمَ ولا `xuux-restore-*`، ومسارُ نجاحٍ في `restore-admin-partition` يُوكِّدُه مع خلوِّ الخادم.
+  5. **انحدارٌ كشفَه القياسُ وأُزيل:** فحصُ الاتّصالِ على وصلةِ الإدارةِ أجهضَ `DROP DATABASE` حينَ تتخلّى الأداةُ عنه (‏القاعدةُ باقيةٌ بعدَ 60 ث، 1/10 تحتَ الحمل) — أُزيل؛ والشيفرةُ النهائيّةُ 12/12. واختبارُ `restore-atomicity` «موتُ pg_restore بعدَ ضخِّ نصفِ…» ينتظرُ إتمامَ `DROP` حينَ تقولُ الأداةُ «تعذّرَ تأكيدُ حذفِها» (‏رسوبٌ 2/10 على الشيفرةِ القديمة).
+- **الأدلّة (‏PostgreSQL 18، Node v20، نواتان):** ملفّاتُ الاستعادةِ على `18/iso`: `restore-session-timeouts` 10/10، `restore-admin-partition` 5/5، `restore-target-ownership` 5/5، `restore-tmp-hygiene` 8/8، `restore-stall` 5/5 (‏على `18/main`)، بلا تخطٍّ. ثلاثُ طفراتٍ يكشفُها اختبار. الخامّ: `docs/external-review/evidence/wl654-live78-server-side-cleanup-2026-12-02/`؛ التفصيل: `docs/ops/wl654-live78-server-side-cleanup-2026-12-02.md`.
+- **ما لم يتمَّ ولماذا:** عبارةٌ **نشطةٌ** (‏`COPY`) خلفَ وسيطٍ حيٍّ يبتلعُ لا حدَّ لها عندَ الخادمِ دونَ قطعِ عباراتٍ مشروعة (‏≥ 39 ث مرصودة، القفلُ حُرِّر): قيدٌ مُعلَن، والأداةُ تفشلُ بلا `COMMIT` وتذكرُ `pid`. لا قياسَ على عتادٍ إنتاجيّ.
+- **الديون:** `LIVE-78` يبقى مفتوحاً (‏إلحاقٌ مؤرَّخ). `RISK-0054 = NO-GO`.
+- **الملفات المتأثرة:** `scripts/restore.mjs`، `scripts/bench/restore-step-durations.mjs`، `config/db-connection-map.yaml` (‏تسجيلُ أداةِ القياسِ `LAB_ONLY`)، `tests/helpers/restore-admin-cli.mjs`، `tests/persistence/restore-stall.test.mjs`، `tests/persistence/restore-session-timeouts.test.mjs`، `tests/persistence/restore-admin-partition.test.mjs`، `tests/persistence/restore-atomicity.test.mjs`، `docs/ops/wl654-live78-server-side-cleanup-2026-12-02.md`، `docs/external-review/evidence/wl654-live78-server-side-cleanup-2026-12-02/`، `docs/RECOVERY.md`، `docs/decisions/WL-640-restore-pump-unresponsive-server.md`، `docs/roadmap/06-debt-register.md`، `docs/roadmap/05-work-log.md`، `PROJECT_STATUS.md`، `docs/HANDOFF.md`.
+- **الـcommit:** يُسجَّلُ في الطلب.
+- **الأثر:** موتُ الأداةِ خلفَ شبكةٍ تبتلعُ لا يُبقي القفلَ ولا معاملةً خاملةً بلا حدّ؛ وحدُّ الخطوةِ موثَّقٌ معناه وقيمتُه بقياس.
+
+### [2026-12-02] — WL-653 — **متابعةُ #663: انتظارٌ حتميٌّ لـ`onStop` بدلَ `sleep(800)` (‏14/14 تحتَ حملِ قرصٍ بـroot، 21/21 بلا تخطٍّ)، ومطابقةُ عنوانِ الخلفيّةِ في قياسِ الذاكرةِ بـ`cluster_name` الفعليّ (‏كانت `18/main` حرفيّاً)**
+
+- **المنفِّذ:** Perplexity Computer (‏Claude Opus 5.5) بتفويضِ المالكِ الشامل وتوجيهِ 2026-12-02 (‏ثانياً). مراجعةُ المنفِّذِ نفسِه لا تُحسَب، ولا مراجعةَ من عائلةٍ أخرى (‏غيرُ متاحة).
+- **المسار والخطوة:** فرعُ `wl-653-keeper-wait-cluster-title` فوقَ `wl-532-533-integration@d747fa26`. `main@a5af34f5` و`#545` لم يُمسّا؛ لا هجرةَ ولا نشر.
+- **الحالةُ بعدَ العمل:** 🟡 في طلبٍ إلى فرعِ التكامل.
+- **ما تمَّ فعلاً:**
+  1. **`tests/fence/lease-reap-window.test.mjs`** («الحارسُ المحلّيُّ يوقفُ حافظَ الإيجار…»): `sleep(800)` الثابتُ صارَ انتظاراً لوعدٍ يُحَلُّ في `onStop` نفسِه، بحدٍّ أقصى نافذةُ الإيجار (‏`WINDOW_S`) — حافظٌ لم يتوقّفْ قبلَها عيبٌ لا بطء — ورسالةُ الرسوبِ تذكرُ المدّةَ وعددَ نداءاتِ الحارسِ والسبب. حدُّ 750 ms وتوكيداتُ النافذةِ والسببِ كما هي.
+  2. **`tests/helpers/pg.mjs`** (‏`wl606-bench`): عنوانُ الخلفيّةِ يُبنى من `current_setting('cluster_name')` و`current_user` (‏`postgres: [<cluster>: ]<role> <db> `) لا `18/main` حرفيّاً؛ وقائمةُ النسخِ تشملُ `scripts/lib/` كلَّه (‏كانَ `pg-tools.mjs` وحدَه فتعطّلَ قياسُ الاستعادةِ بـ`ERR_MODULE_NOT_FOUND` لـ`psql-session.mjs` — مرصود).
+- **الأدلّة (‏PostgreSQL 18، عنقودُ `18/iso`، Node v20، نواتان):** `lease-reap-window` بـroot تحتَ `stress-ng --hdd 2 --hdd-bytes 1G --cpu 1` ‏10/10 (‏21/21، لا تخطّي، بالانتظارِ المُستطلَع) ثمّ 4/4 بالوعدِ النهائيّ؛ وبلا root ‏16 + 5 متخطّاةٌ كلُّها «لا SIGSTOP ممكن» (‏مبرَّرة). `wl606-bench` على `18/iso`: ‏`serverHwmKb` للنسخِ 56700/56672 (‏كانَ 0 لعدمِ المطابقة) والاستعادةُ 0/0. الخامّ: `docs/external-review/evidence/wl653-keeper-wait-cluster-title-2026-12-02/`.
+- **ما لم يتمَّ ولماذا:** لا شيءَ من بندَي المراجعة. النداءُ البطيءُ تحتَ حملِ القرصِ نفسُه باقٍ كما في `WL-652`.
+- **الديون:** لا دخولَ ولا خروج. `RISK-0054 = NO-GO`.
+- **الملفات المتأثرة:** `tests/fence/lease-reap-window.test.mjs`، `tests/helpers/pg.mjs`، `docs/external-review/evidence/wl653-keeper-wait-cluster-title-2026-12-02/`، `docs/roadmap/05-work-log.md`، `PROJECT_STATUS.md`، `docs/HANDOFF.md`.
+- **الـcommit:** يُسجَّلُ في الطلب.
+- **الأثر:** اختبارُ الحارسِ لا يتوقّفُ على زمنٍ ثابتٍ تحتَ الحمل، وقياسُ الذاكرةِ يقيسُ على أيِّ عنقود.
 ### [2026-12-01] — WL-652 — **حاصدُ الانقضاء: زمنُ النداءِ كانَ يُضافُ إلى النوم (‏مقيسٌ: `w` ≈ مدّةُ النداءِ السابق) فأُصلِح، ومطابقةُ `cluster_name` كانت تُخفي محورَ `SIGSTOP` فصارَ يعمل (‏21/21 بلا تخطٍّ بصلاحيّةِ root)**
 
 - **المنفِّذ:** Perplexity Computer (‏Claude Opus 5.5) بتفويضِ المالكِ الشامل (‏2026-12-01). مراجعةُ المنفِّذِ نفسِه لا تُحسَب، ولا مراجعةَ من عائلةٍ أخرى (‏غيرُ متاحة).
