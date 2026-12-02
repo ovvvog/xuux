@@ -22,7 +22,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn as spawnChild, spawnSync } from 'node:child_process';
-import { writeFileSync, unlinkSync, mkdtempSync, rmSync, existsSync, readFileSync, mkdirSync, chmodSync } from 'node:fs';
+import { writeFileSync, unlinkSync, mkdtempSync, rmSync, existsSync, readFileSync, mkdirSync, chmodSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import {
   startSim as startSimShared,
@@ -1197,10 +1197,10 @@ function withCleanupGuard(body) {
 // L10 (WL-656، LIVE-48): EACCES حقيقيٌّ في التنظيف (‏مجلّدٌ فرعيٌّ 0500 فيه ملفّ، لغيرِ root) — الملتقَطُ خطأُ الجسمِ
 // الأصليّ وخطأُ التنظيفِ مُرفَقٌ به، والمحاكي أُنهيَ فلا يتيم. كانَ يُرمى EACCES بدلَ خطأِ الجسم (‏caughtOriginal=false).
 const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
-test(
-  'L10: خطأُ تنظيفٍ حقيقيٌّ (EACCES) لا يحجبُ خطأَ الجسمِ الأصليّ ولا يتركُ يتيماً',
-  { skip: !sim ? 'swtpm/XUUX_TPM_SIM unavailable' : isRoot ? 'root تتجاوزُ أذوناتِ المجلّد فلا EACCES حقيقيّ' : false },
-  () => {
+// ‏`WL-662` البند 2: كانَ L10 **يُتخطّى** تحتَ root (‏root تتجاوزُ أذوناتِ المجلّد) فتُشغَّلُ الحزمةُ خضراءَ بلا هذا التوكيد.
+// الآن تحتَ root يُعادُ تشغيلُ **الاختبارِ نفسِه** بهويّةٍ غيرِ مميَّزة (‏`setpriv` إلى مالكِ الشجرة، أو nobody) حيثُ EACCES حقيقيّ، ويُشترَطُ
+// أن يمرَّ فيه مرّةً بلا تخطٍّ ولا رسوب. تعذُّرُ خفضِ الصلاحيّاتِ رسوبٌ لا تخطٍّ.
+function l10Body() {
     const s = startSim();
     const locked = join(s.dir, 'locked');
     mkdirSync(locked);
@@ -1228,6 +1228,44 @@ test(
     assert.doesNotMatch(caught.message, /orphan swtpm/, 'the owned simulator was terminated before the failed removal');
     assert.deepEqual(liveAfterGuard, [], 'no live swtpm owns the state dir after the guard');
     assert.equal(stateDirExists(s.dir), false);
+}
+test(
+  'L10: خطأُ تنظيفٍ حقيقيٌّ (EACCES) لا يحجبُ خطأَ الجسمِ الأصليّ ولا يتركُ يتيماً',
+  { skip: !sim ? 'swtpm/XUUX_TPM_SIM unavailable' : false },
+  () => {
+    if (!isRoot) return l10Body();
+    // ‏مالكُ ملفِّ الاختبارِ (‏غيرُ root يقرأُ الشجرةَ؛ ومالكُ المجلّدِ لا يتجاوزُ 0500 فـEACCES حقيقيّ) — وإلّا nobody.
+    const st = statSync(fileURLToPath(import.meta.url));
+    const [uid, gid] = st.uid === 0 ? [65534, 65534] : [st.uid, st.gid];
+    const r = spawnSync(
+      'setpriv',
+      [
+        `--reuid=${uid}`,
+        `--regid=${gid}`,
+        '--clear-groups',
+        process.execPath,
+        '--test',
+        '--test-reporter=tap',
+        '--test-name-pattern=^L10:',
+        fileURLToPath(import.meta.url),
+      ],
+      {
+        encoding: 'utf8',
+        // ‏‏`NODE_TEST_CONTEXT` الموروثُ يجعلُ node يرفضُ التشغيلَ المتداخل («run() is being called recursively») — يُنزَع.
+        env: { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'NODE_TEST_CONTEXT')), HOME: tmpdir() },
+        timeout: 90_000,
+      },
+    );
+    const out = `${r.stdout ?? ''}\n${r.stderr ?? ''}`;
+    assert.equal(r.error, undefined, `setpriv تعذّر: ${r.error?.message}`);
+    assert.equal(r.status, 0, 'L10 بهويّةٍ غيرِ مميَّزةٍ رسبَ أو تعذّر:\n' + out);
+    assert.match(out, /^# pass 1$/m, out);
+    // ‏البقيّةُ «تُتخطّى» لعدمِ مطابقةِ النمط؛ أمّا L10 نفسُه فـ`ok` بلا `# SKIP`.
+    const l10 = out.split('\n').filter((l) => /^(not )?ok \d+ - L10:/u.test(l));
+    assert.equal(l10.length, 1, out);
+    assert.match(l10[0] ?? '', /^ok /u, out);
+    assert.doesNotMatch(l10[0] ?? '', /# SKIP/u, out);
+    assert.match(out, /^# fail 0$/m, out);
   },
 );
 
