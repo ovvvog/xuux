@@ -12,7 +12,7 @@
 - **الأدلّة:** `docs/ops/wl656-tpm-ceremony-live48-52-2026-12-02.md` والخامُّ في `docs/external-review/evidence/wl656-tpm-ceremony-live48-52-2026-12-02/`.
 - **ما لم يتمَّ ولماذا:** حكمُ المجلسِ (‏المادةُ 11) — لا طرفَ من عائلةٍ أخرى؛ والدفاعُ بطبقتَينِ في مسارِ PID وفي R2-01k لا يُعزَلُ فيه كلُّ طبقةٍ باختبار؛ والمسبارُ خارجَ CI (‏userns وgcc).
 - **الديون:** لا دخولَ ولا خروج؛ `LIVE-48` … `LIVE-52` من `C` إلى `D` في §8 (‏75 صفّاً). `RISK-0054 = NO-GO`.
-- **الملفات المتأثرة:** `sim/tpm-ceremony/TpmCeremonyCore.cs`، `tests/helpers/TpmCeremonyFaultTransport.cs`، `tests/helpers/tpm-ceremony-harness.ps1`، `tests/sim/tpm-ceremony-wl416.test.mjs`، `scripts/bench/ceremony-pid-reuse-probe.mjs`، `docs/ops/wl656-tpm-ceremony-live48-52-2026-12-02.md`، `docs/external-review/evidence/wl656-tpm-ceremony-live48-52-2026-12-02/`، `docs/roadmap/06-debt-register.md`، `docs/roadmap/05-work-log.md`، `PROJECT_STATUS.md`، `docs/HANDOFF.md`.
+- **الملفات المتأثرة:** `sim/tpm-ceremony/TpmCeremonyCore.cs`، `tests/helpers/TpmCeremonyFaultTransport.cs`، `tests/helpers/tpm-ceremony-harness.ps1`، `tests/sim/tpm-ceremony-wl416.test.mjs`، `scripts/bench/ceremony-pid-reuse-probe.mjs`، `docs/ops/wl656-tpm-ceremony-live48-52-2026-12-02.md`، `docs/external-review/evidence/wl656-tpm-ceremony-live48-52-2026-12-02/`، `docs/roadmap/06-debt-register.md`، `tests/tooling/guard-doc-counts.test.mjs` (‏`D = 46`/`C = 27`)، `docs/roadmap/05-work-log.md`، `PROJECT_STATUS.md`، `docs/HANDOFF.md`.
 - **الـcommit:** يُسجَّلُ في الطلب.
 - **الأثر:** من يقرأُ نصَّ إيقافِ حاجزِ NV يجدُه يطابقُ الخطوات، وخطأُ الاختبارِ الأصليُّ لا يُحجَبُ بخطأِ تنظيف، والحالاتُ التي كانت «غيرَ مقيسةٍ» صارت مقيسةً بمسبارٍ قابلٍ لإعادةِ التشغيل.
 
