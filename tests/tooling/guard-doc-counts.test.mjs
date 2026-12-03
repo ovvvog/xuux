@@ -1374,13 +1374,13 @@ test('R12/COUNT — عددُ الصنفِ في سطرِ «العدد:» من ا�
   }
   const tmp2 = cloneRepo();
   try {
-    // WL-586: `LIVE-45` (‏صفُّ `F` الوحيد) أُغلِقَ فخرجَ؛ والشاهدُ صفُّ `A` ‏`DOC-26` (‏ومنذُ `WL-615` صفُّ `A` الوحيد: صفّا مراجعةِ `WL-614` صارا `B`؛ ثمّ صفّانِ منذُ `WL-617` بدخولِ `LIVE-75/C1-RACE`، ثمّ ثلاثةٌ منذُ `WL-618` بدخولِ `LIVE-75/RLS-INITPLAN`، ثمّ عادَ وحيداً في `WL-619`: `C1-RACE` إلى `B` و`RLS-INITPLAN` إلى `C`؛ ثمّ صفّانِ في `WL-620` بدخولِ `LIVE-75/RLS-SILENT-SKIP`؛ و`WL-621` لا يُغيِّرُ `A`، و`D` صارَ 39 بانتقالِ `DOC-32` و`RLS-INITPLAN`؛ ثمّ عادَ وحيداً في `WL-622`: `RLS-SILENT-SKIP` إلى `B`؛ و`WL-624` لا يُغيِّرُ `A`، و`D` صارَ 41 بانتقالِ `DOC-33` و`RLS-SILENT-SKIP`؛ ثمّ خرجَ `DOC-26` بإغلاقِه في `WL-647` فصارَ `A` فارغاً، فالشاهدُ منذُها صفُّ `C` ‏`LIVE-26`؛ و`C` صارَ 13 و`B` ‏2 في `WL-663`؛ ثمّ خرجَ `LIVE-26` بإغلاقِه في `WL-665` فالشاهدُ صفُّ `C` ‏`LIVE-24`، و`C` ‏12).
+    // WL-586: `LIVE-45` (‏صفُّ `F` الوحيد) أُغلِقَ فخرجَ؛ والشاهدُ صفُّ `A` ‏`DOC-26` (‏ومنذُ `WL-615` صفُّ `A` الوحيد: صفّا مراجعةِ `WL-614` صارا `B`؛ ثمّ صفّانِ منذُ `WL-617` بدخولِ `LIVE-75/C1-RACE`، ثمّ ثلاثةٌ منذُ `WL-618` بدخولِ `LIVE-75/RLS-INITPLAN`، ثمّ عادَ وحيداً في `WL-619`: `C1-RACE` إلى `B` و`RLS-INITPLAN` إلى `C`؛ ثمّ صفّانِ في `WL-620` بدخولِ `LIVE-75/RLS-SILENT-SKIP`؛ و`WL-621` لا يُغيِّرُ `A`، و`D` صارَ 39 بانتقالِ `DOC-32` و`RLS-INITPLAN`؛ ثمّ عادَ وحيداً في `WL-622`: `RLS-SILENT-SKIP` إلى `B`؛ و`WL-624` لا يُغيِّرُ `A`، و`D` صارَ 41 بانتقالِ `DOC-33` و`RLS-SILENT-SKIP`؛ ثمّ خرجَ `DOC-26` بإغلاقِه في `WL-647` فصارَ `A` فارغاً، فالشاهدُ منذُها صفُّ `C` ‏`LIVE-26`؛ و`C` صارَ 13 و`B` ‏2 في `WL-663`؛ ثمّ خرجَ `LIVE-26` بإغلاقِه في `WL-665` فالشاهدُ صفُّ `C` ‏`LIVE-24`، و`C` ‏12؛ ثمّ 13 بدخولِ `LIVE-80` في `WL-666`، ثمّ 14 بانتقالِ `LIVE-79` من `A` في `WL-668`).
     const row = matrixRow(tmp2, /^\| `LIVE-24` \|/u);
     mutateText(tmp2, REG, row, row.replace(/\| C \|$/u, '| D |'));
     const r2 = runGuardWithOutput(tmp2);
     assert.equal(r2.code, 1, r2.stderr);
     assert.match(r2.stderr, /R12\/COUNT: §8 يقولُ D = 49 والجدولُ 50/u);
-    assert.match(r2.stderr, /R12\/COUNT: §8 يقولُ C = 13 والجدولُ 12/u);
+    assert.match(r2.stderr, /R12\/COUNT: §8 يقولُ C = 14 والجدولُ 13/u);
   } finally {
     rmSync(tmp2, { recursive: true, force: true });
   }

@@ -1,3 +1,29 @@
+### [2026-12-03] — WL-668 — **بابُ الإنتاجِ (‏`LIVE-79`، شطرُ المنفِّذ): وحدةٌ تُركِّبُ البوابةَ والنقلَ على النظامِ الإنتاجيِّ المُقلَعِ نفسِه بـTLS متبادلٍ وفشلٍ مغلق — وربطُها في `production-entry.mjs` ينتظرُ إذنَ المالكِ بالبصمة**
+
+- **المنفِّذ:** Perplexity Computer (‏Claude Opus 5.5) بتفويضِ المالكِ الشامل (‏أمرُ الاستلامِ والقيادةِ الهندسيّة). **لا مراجعةَ مستقلّة**؛ القياسُ ذاتيٌّ قابلٌ للإعادة.
+- **المسار والخطوة:** فرعُ `wl-668-live-79-production-door` من رأسِ التكامل `017fb4cc` (‏الأولويّةُ 1 من الأمر: `LIVE-79`). `main` و`#545` لم يُمسّا؛ لا هجرةَ ولا نشرَ ولا سرَّ إنتاجيّ، و`version.json` و`config/external-review.yaml` لم يُعدَّلا.
+- **الحالةُ بعدَ العمل:** 🟡 في طلبٍ إلى فرعِ التكامل. `LIVE-79` **لم يُغلَق**: انتقلَ من `A` إلى `C`.
+- **ما تمَّ فعلاً:**
+  1. `src/door/production-door.mjs` (‏جديد، خارجَ النطاقِ المحميّ): `openProductionDoor({ system, env, repositories })` يُركِّبُ `ApiGateway` و`MonitorAgent` و`createSecureStateServer` على `system.chain.registry` و`system.chain.enforcementPoint` و`system.crown.log` (‏المُحوِّلُ المرتَّب — لا طابورٌ ثانٍ على السجلّ) و`system.royalConsole`. مشهدُ `agents` من مستودعِ السجلِّ الإنتاجيِّ نفسِه (‏المُعادِ من السجلِّ المختوم، `WL-665`).
+  2. **مغلقٌ بالافتراض:** بلا `XUUX_PRODUCTION_DOOR` يُعيدُ `null`؛ وغيرُ `mutual-tls` يُرفَضُ `PRODUCTION_DOOR_MODE_UNSUPPORTED`.
+  3. **فشلٌ مغلقٌ برمزٍ قبلَ أيِّ `listen`:** بلا `STATE_TLS_CA_FILE` (‏`CLIENT_CA_REQUIRED`)، بلا `XUUX_PRODUCTION_DOOR_HOST`، بمنفذٍ غيرِ صالحٍ في `STATE_API_PORT`، بلا شهادةٍ أو مفتاح (‏`TLS_CERT_MISSING`/`TLS_KEY_MISSING`)، وبلا مصدرِ مشاهدَ مُعلَن (‏`REPOSITORIES_REQUIRED` — لا سقوطَ إلى ذاكرةٍ فارغةٍ تُقدَّمُ كأنّها بياناتُ الدولة؛ المدعومُ `XUUX_DOOR_REPOSITORIES=postgres`).
+  4. **المستهلِكُ فاعلٌ بمفتاحِه:** يُرفَضُ مفتاحٌ خاصّ، ويُعادُ استعمالُ وكيلٍ نشطٍ بالاسمِ والدورِ نفسَيهما فلا يتكرّرُ بإعادةِ التشغيل، ويُكتَبُ ملفُّ التسجيلِ بالصيغةِ التي يقرأُها `clients/state-reader`.
+  5. **حزمةُ إذنِ المالك:** `docs/owner-approvals/WL-668-production-entry-door.md` و`.patch` — فرقُ 15 سطراً لـ`scripts/production-entry.mjs` بالبصماتِ الثلاثِ التي يطلبُها الحارسُ مقيسةً (‏`production-entry.mjs` ‏`943a98e0…`، `production-door.mjs` ‏`c00f2712…`، `db.mjs` ‏`8e543cb4…` بلا تغييرٍ لكنّه يدخلُ الإغلاق). **لم يُطبَّق ولم يُضَفْ استثناء.**
+- **القياس:**
+  - `tests/door/production-door.test.mjs` ‏8/8 على `createProductionSystem` الحقيقيِّ بتوكنٍ محقون: قراءةُ `/state/agents` عبرَ TLS بشهادةِ عميلٍ وإثباتِ حيازة (‏`x-state-transport: tls; terminated-here`)، ورفضُ المصافحةِ بلا شهادةٍ وبشهادةٍ من جهةِ إصدارٍ أخرى، وفشلٌ مغلقٌ بلا منفذٍ يبقى.
+  - **طفرتان:** مشهدُ `agents` من غيرِ السجلِّ الإنتاجيِّ ⇒ يسقطُ ①؛ `requestClientCertificate: false` ⇒ يسقطُ ②.
+  - **البلوغُ مع الفرقِ مطبَّقاً مؤقّتاً** (‏`scripts/measure-runtime-reach.mjs`): `api` ‏0→5/6، `transport` ‏0→7/7، `observability` ‏0→3/3، `judiciary` ‏0→5/5. وبلا الفرق: بلا تغيّر.
+  - **الحارسُ مع الفرقِ مطبَّقاً مؤقّتاً** يرسبُ بالملفّاتِ الثلاثةِ حرفيّاً — وهو المتوقَّعُ قبلَ الإذن.
+- **ما لم يتمَّ ولماذا:**
+  - ربطُ `scripts/production-entry.mjs`: نطاقٌ محميٌّ (‏`WL-429`) — إذنُ المالكِ بالبصمة.
+  - اختبارٌ يُقلِعُ نقطةَ الدخولِ **نفسَها**: محجوبٌ أيضاً بـ`R3-A-01`/`EXT-6` — `SUPPORTED_FRESHNESS_BACKENDS` فارغة فتخرجُ قبلَ `createProductionSystem`.
+  - مشاهدُ الديوان (‏`CONSOLE_GATEWAY_REQUIRED`): `src/production/sovereign-console.mjs` محميٌّ؛ لم يُطلَبْ فرقُه بعد.
+- **الديون:** `LIVE-79` من `A` إلى `C` (‏§4.6 و§8)؛ §8 ‏68 صفّاً: `A = 1`، `C = 14`. وحُدِّثَ تثبيتُ `C` في `tests/tooling/guard-doc-counts.test.mjs` (‏`R12/COUNT`) من 13/12 إلى 14/13 — العددُ تغيّرَ بانتقالِ صفٍّ، لا تليينٌ للحاجز. `RISK-0054 = NO-GO`.
+- **الـcommit:** على الفرع `wl-668-live-79-production-door` (‏انظرِ الطلب).
+- **الأثر:** صارَ للإنتاجِ بابٌ مبنيٌّ ومقيسٌ على مكوّناتِه هو، وما يفصلُه عن التشغيلِ قراران للمالكِ مُسمَّيان ببصماتِهما لا عملٌ هندسيٌّ مجهول.
+- **غيرُ متأثِّرٍ:** `docs/CURRENT_STATE.md` — سلوكُ نقطةِ الدخولِ الإنتاجيّةِ لم يتغيّر (‏الوحدةُ غيرُ موصولة)، ولا وصفَ فيه يصيرُ خطأً.
+- **الملفات المتأثرة:** `src/door/production-door.mjs`، `tests/door/production-door.test.mjs`، `docs/owner-approvals/WL-668-production-entry-door.md`، `docs/owner-approvals/WL-668-production-entry-door.patch`، `docs/roadmap/06-debt-register.md`، `tests/tooling/guard-doc-counts.test.mjs`، `docs/ROOT_OF_TRUST.md` (‏عددُ ملفّاتِ الاختبار 300→301)، `docs/roadmap/05-work-log.md`، `PROJECT_STATUS.md`، `docs/HANDOFF.md`
+
 ### [2026-12-02] — WL-667 — **شطرُ المنفِّذِ في صفوفِ المجلس: 49 صفّاً من 49 باختباراتٍ ناجحةٍ على رأسٍ مسمّى — بلا إغلاقٍ ولا حكم**
 
 - **المنفِّذ:** Perplexity Computer (‏Claude Opus 5.5) بتفويضِ المالكِ الشامل. **لا مراجعةَ مستقلّة**؛ التشغيلُ ذاتيٌّ قابلٌ للإعادة.

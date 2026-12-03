@@ -1,0 +1,41 @@
+diff --git a/scripts/production-entry.mjs b/scripts/production-entry.mjs
+index 231273ea..943a98e0 100755
+--- a/scripts/production-entry.mjs
++++ b/scripts/production-entry.mjs
+@@ -35,6 +35,7 @@
+  */
+ import { resolve } from 'node:path';
+ import { createProductionSystem } from '../src/production/entrypoint.mjs';
++import { openProductionDoor } from '../src/door/production-door.mjs';
+ 
+ async function main() {
+   const env = process.env;
+@@ -94,14 +95,28 @@ async function main() {
+     console.log('  King identity:', system.crown.king?.id ?? 'N/A');
+     console.log('  Audit log:', system.auditLog?.constructor?.name ?? 'N/A');
+ 
++    // LIVE-79 (WL-668): البابُ مغلقٌ ما لم يُعلَنْ XUUX_PRODUCTION_DOOR=mutual-tls؛ وفشلُ تركيبِه
++    // يُغلِقُ النظامَ ولا يتركُه قائماً بلا باب يُظَنُّ مفتوحاً.
++    /** @type {Awaited<ReturnType<typeof openProductionDoor>>} */
++    let door = null;
++    try {
++      door = await openProductionDoor({ system, env });
++    } catch (doorError) {
++      await system.close();
++      throw doorError;
++    }
++    console.log('  Door:', door === null ? 'closed (XUUX_PRODUCTION_DOOR unset)' : door.origin);
++
+     // الانتظار حتى إشارة الإيقاف
+     process.on('SIGTERM', async () => {
+       console.log('SIGTERM received, shutting down...');
++      await door?.close();
+       await system.close();
+       process.exit(0);
+     });
+     process.on('SIGINT', async () => {
+       console.log('SIGINT received, shutting down...');
++      await door?.close();
+       await system.close();
+       process.exit(0);
+     });
