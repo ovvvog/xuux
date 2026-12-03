@@ -3,10 +3,16 @@
 // نقاطِ دخولٍ معطاة — «منفَّذٌ ومختبَرٌ» لا يعني «مركَّبٌ في مسارٍ يُشغَّل». قياسٌ لا حاجز:
 // يقرأُ `import … from` و`import()` النصّيّةَ النسبيّةَ وحدَها (‏لا تحميلَ ديناميكيّاً بمتغيّر).
 // الاستعمال: node scripts/measure-runtime-reach.mjs scripts/production-entry.mjs scripts/worker.mjs
+//
+// WL-669 (‏LIVE-81): `--classified <ملف>` يُضيفُ حكماً ولا يُغيِّرُ القياس — السطرُ على stdout هو
+// الأعدادُ الخامُّ نفسُها، والحكمُ على stderr: وحدةٌ بصفرٍ بلا تصنيفٍ، أو تصنيفٌ لوحدةٍ مبلوغةٍ
+// (‏تصنيفٌ قديم)، أو تصنيفٌ لوحدةٍ لا وجودَ لها ⇒ خروجٌ بـ1.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
+
+import YAML from 'yaml';
 
 const IMPORT_RE =
   /(?:import|export)\s[^'"]*?from\s*['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)|^\s*import\s*['"]([^'"]+)['"]/gmu;
@@ -39,7 +45,19 @@ function walk(file) {
   }
 }
 
-const entries = process.argv.slice(2);
+const argv = process.argv.slice(2);
+/** @type {string | null} */
+let classifiedFile = null;
+const classifiedAt = argv.indexOf('--classified');
+if (classifiedAt !== -1) {
+  classifiedFile = argv[classifiedAt + 1] ?? null;
+  if (classifiedFile === null) {
+    console.error('--classified يتطلّبُ مسارَ ملفّ');
+    process.exit(2);
+  }
+  argv.splice(classifiedAt, 2);
+}
+const entries = argv;
 if (entries.length === 0) {
   console.error('الاستعمال: node scripts/measure-runtime-reach.mjs <نقطةُ دخول>…');
   process.exit(2);
@@ -59,3 +77,35 @@ for (const rel of /** @type {string[]} */ (fs.readdirSync('src', { recursive: tr
   if (seen.has(full)) entry.reached += 1;
 }
 console.log(JSON.stringify(modules));
+
+if (classifiedFile !== null) {
+  const doc = YAML.parse(fs.readFileSync(classifiedFile, 'utf8'));
+  /** @type {Array<{ module?: unknown, reason?: unknown, mountRequires?: unknown }>} */
+  const rows = Array.isArray(doc?.entries) ? doc.entries : [];
+  /** @type {string[]} */
+  const malformed = [];
+  /** @type {Set<string>} */
+  const classified = new Set();
+  for (const row of rows) {
+    const name = typeof row?.module === 'string' ? row.module : '';
+    const ok =
+      name !== '' &&
+      typeof row.reason === 'string' &&
+      row.reason.trim() !== '' &&
+      typeof row.mountRequires === 'string' &&
+      row.mountRequires.trim() !== '';
+    if (!ok || classified.has(name)) malformed.push(name || '⟨بلا اسم⟩');
+    else classified.add(name);
+  }
+  const verdict = {
+    unclassifiedZero: Object.keys(modules)
+      .filter((m) => modules[m]?.reached === 0 && !classified.has(m))
+      .sort(),
+    staleClassified: [...classified].filter((m) => (modules[m]?.reached ?? 0) > 0).sort(),
+    unknownClassified: [...classified].filter((m) => !(m in modules)).sort(),
+    malformed,
+  };
+  console.error(JSON.stringify(verdict));
+  const failed = Object.values(verdict).some((list) => list.length > 0);
+  process.exit(failed ? 1 : 0);
+}
