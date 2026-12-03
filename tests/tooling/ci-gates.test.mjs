@@ -28,6 +28,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import path, { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -504,14 +505,72 @@ test('WL-601 — `npm test` يُشغِّلُ الجزأين كليهما ويَ�
   }
 });
 
-test('WL-601 — كلُّ `test()` في backup-restore يحملُ مهلةَ 60 ث صراحةً، ولا مهلةَ رقميّةَ غيرُها', () => {
-  const src = readFileSync(path.join(repoRoot, BACKUP_RESTORE_FILE), 'utf8');
-  assert.match(src, /^const PER_TEST_TIMEOUT_MS = 60_000;$/m);
-  const starts = [...src.matchAll(/^\s*test\(/gm)].map((m) => m.index ?? 0);
-  assert.ok(starts.length >= 37, `عددُ نداءاتِ test(): ${starts.length}`);
-  for (const start of starts) {
-    const head = src.slice(start, src.indexOf('async', start));
-    assert.match(head, /timeout: PER_TEST_TIMEOUT_MS \}/, `بلا مهلةِ 60 ث: ${head.slice(0, 120)}`);
+// `WL-672` (‏`LIVE-82`): الملفُّ قُسِمَ خمسةً لأنّ مجموعَه بلغَ 196–239 ث من مهلةِ ملفِّه 240 ث في CI (‏#681، #682).
+// الأوّلُ وحدَه يبقى في استثناءِ `WL-601`، والأربعةُ في بقيّةِ الحزمةِ بمهلتِها 120 ث؛ والعُدّةُ في ملفٍّ مشترك.
+// فيُقاسُ على العائلةِ كلِّها ما كانَ يُقاسُ على الملفِّ الواحد: مهلةُ 60 ث صراحةً على كلِّ `test()`، ولا مهلةَ
+// رقميّةَ، والثابتُ مُعرَّفٌ مرّةً واحدةً بقيمتِه — وعددُ نداءاتِ `test()` لا ينقصُ عن 58 (‏عددُها يومَ القسمة).
+const BACKUP_RESTORE_FAMILY = [
+  BACKUP_RESTORE_FILE,
+  'tests/persistence/backup-staging.test.mjs',
+  'tests/persistence/restore-fence-guard.test.mjs',
+  'tests/persistence/backup-content-digest.test.mjs',
+  'tests/persistence/backup-digest-coverage.test.mjs',
+];
+const BACKUP_RESTORE_HARNESS = 'tests/helpers/backup-restore-harness.mjs';
+
+test('WL-601/WL-672 — كلُّ `test()` في عائلةِ backup-restore يحملُ مهلةَ 60 ث صراحةً، ولا مهلةَ رقميّةَ غيرُها', () => {
+  const harness = readFileSync(path.join(repoRoot, BACKUP_RESTORE_HARNESS), 'utf8');
+  assert.match(harness, /^export const PER_TEST_TIMEOUT_MS = 60_000;$/m);
+  assert.doesNotMatch(harness, /timeout: \d/, 'مهلةٌ رقميّةٌ في العُدّة');
+  let total = 0;
+  for (const file of BACKUP_RESTORE_FAMILY) {
+    const src = readFileSync(path.join(repoRoot, file), 'utf8');
+    assert.doesNotMatch(
+      src,
+      /PER_TEST_TIMEOUT_MS\s*=/,
+      `${file}: الثابتُ يُعرَّفُ في العُدّةِ وحدَها`,
+    );
+    assert.match(
+      src,
+      /PER_TEST_TIMEOUT_MS,\n[\s\S]*from '\.\.\/helpers\/backup-restore-harness\.mjs'/,
+    );
+    const starts = [...src.matchAll(/^\s*test\(/gm)].map((m) => m.index ?? 0);
+    assert.ok(starts.length >= 1, `${file}: بلا test()`);
+    for (const start of starts) {
+      const head = src.slice(start, src.indexOf('async', start));
+      assert.match(
+        head,
+        /timeout: PER_TEST_TIMEOUT_MS \}/,
+        `${file} بلا مهلةِ 60 ث: ${head.slice(0, 120)}`,
+      );
+    }
+    assert.doesNotMatch(src, /timeout: \d/, `${file}: مهلةٌ رقميّةٌ تتجاوزُ الثابت`);
+    assert.doesNotMatch(src, /\bskip: true\b|\.skip\(|\btodo: true\b/, `${file}: تخطٍّ صريح`);
+    total += starts.length;
   }
-  assert.doesNotMatch(src, /timeout: \d/, 'مهلةٌ رقميّةٌ تتجاوزُ الثابت');
+  assert.ok(total >= 58, `عددُ نداءاتِ test() في العائلة: ${total} (‏كانَ 58 يومَ القسمة)`);
+});
+
+test('WL-672 — الاستثناءُ لا يعودُ إلى النموّ: الملفُّ المعزولُ ≤ 18 نداءَ test()، والأربعةُ في بقيّةِ الحزمةِ بمهلةِ 120 ث', () => {
+  const src = readFileSync(path.join(repoRoot, BACKUP_RESTORE_FILE), 'utf8');
+  const count = [...src.matchAll(/^\s*test\(/gm)].length;
+  assert.ok(
+    count <= 18,
+    `الملفُّ المعزولُ (‏مهلةُ 240 ث) فيه ${count} نداءَ test() — اختبارٌ جديدٌ يذهبُ إلى ملفٍّ من بقيّةِ الحزمة (‏WL-672)`,
+  );
+  const suite = String(scripts['test:suite']);
+  const command = /\$\((find tests .*)\)$/.exec(suite)?.[1];
+  assert.ok(command);
+  const listed = execFileSync('sh', ['-c', command], { cwd: repoRoot, encoding: 'utf8' })
+    .split('\n')
+    .filter(Boolean);
+  for (const file of BACKUP_RESTORE_FAMILY.slice(1)) {
+    assert.ok(listed.includes(file), `${file} خارجَ بقيّةِ الحزمة`);
+  }
+  assert.ok(!listed.includes(BACKUP_RESTORE_FILE));
+  assert.equal(
+    String(scripts['test:backup-restore']),
+    `node --test --test-concurrency=1 --test-timeout=240000 ${BACKUP_RESTORE_FILE}`,
+    'الاستثناءُ ملفٌّ واحدٌ كما أذنَ المالكُ في WL-601',
+  );
 });

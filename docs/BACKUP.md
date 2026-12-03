@@ -67,8 +67,13 @@ node scripts/restore.mjs /tmp/state.dump --database state_restore_clean
 
 ```sh
 export DATABASE_URL="postgresql://postgres@127.0.0.1:55432/postgres"
-node --test tests/persistence/backup-restore.test.mjs
+node --test tests/persistence/backup-restore.test.mjs tests/persistence/backup-staging.test.mjs \
+  tests/persistence/restore-fence-guard.test.mjs tests/persistence/backup-content-digest.test.mjs \
+  tests/persistence/backup-digest-coverage.test.mjs
 ```
+
+(‏`WL-672`: كانَ ملفّاً واحداً فقُسِمَ خمسةً بلا تغييرِ مهلةٍ ولا تأكيد، والعُدّةُ المشتركةُ في
+`tests/helpers/backup-restore-harness.mjs`. الأوّلُ وحدَه في استثناءِ `WL-601` بمهلةِ 240 ث، والأربعةُ في `npm run test:suite`.)
 
 ينشئ الاختبار قاعدة مصدر معزولة، يطبق الهجرات، ويكتب صفاً صالحاً في كل جدول من
 الجداول العشرة، ثم ينشئ نسخة `-Fc` ويستعيدها إلى قاعدة معزولة نظيفة. يثبت تساوي
