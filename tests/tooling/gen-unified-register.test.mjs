@@ -10,6 +10,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { parseDebtRows } from '../../scripts/lib/project-state.mjs';
 import {
+  OUTPUT,
   REGISTER,
   SOVEREIGN,
   SUPPLEMENTS,
@@ -70,4 +71,16 @@ test('WL-648: العيّنة — المُغلَقُ يغيب، و`|` في الك
   assert.ok(SOVEREIGN['EXT-1'] !== undefined);
   assert.match(ext1, /سيادة المالك/u);
   assert.ok(!/^الحالة: /mu.test(md), 'سطرٌ يبدأُ بـ«الحالة: »');
+});
+
+// `WL-673`: انزاحَت الوثيقةُ المولَّدةُ عن مصدرِها على رأسِ التكاملِ `2e683021` دونَ أن يرسبَ شيء — فبقيَ
+// `LIVE-79`/`LIVE-81` صنفَ A بعدَ أن صارا C، وغابَ `LIVE-82` كلُّه. فصارَ التطابقُ البايتيُّ (‏`--check`) شرطاً
+// في الاختبار: أيُّ تعديلٍ في السجلِّ بلا إعادةِ توليدٍ يُرسِبُه.
+test('WL-673: الوثيقةُ المولَّدةُ الملتزَمةُ تطابقُ مصدرَها بايتاً ببايت', () => {
+  const expected = renderUnifiedRegister(readFileSync(REGISTER, 'utf8'));
+  const actual = readFileSync(OUTPUT, 'utf8');
+  assert.ok(
+    actual === expected,
+    `\`${OUTPUT}\` منزاحٌ عن \`${REGISTER}\` — أعِدْ توليدَه بـ\`node scripts/gen-unified-register.mjs --write\``,
+  );
 });
