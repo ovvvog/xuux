@@ -27,7 +27,9 @@ function resolveSpec(from, spec) {
   if (!spec.startsWith('.')) return null;
   let target = path.resolve(path.dirname(from), spec);
   const mts = target.replace(/\.mjs$/u, '.mts');
-  if (target.endsWith('.mjs') && !fs.existsSync(target) && fs.existsSync(mts)) target = mts;
+  // WL-669: المصدرُ `.mts` يُقدَّمُ **ولو وُجِدَ** `.mjs` المولَّد — فالعدُّ أدناه يعدُّ المصدرَ
+  // وحدَه، وبعدَ `npm run build` كانَ الاستيرادُ يُحلُّ إلى المولَّدِ فتُحسَبُ الوحدةُ صفراً كاذباً.
+  if (target.endsWith('.mjs') && fs.existsSync(mts)) target = mts;
   return fs.existsSync(target) ? target : null;
 }
 

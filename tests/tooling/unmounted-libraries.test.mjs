@@ -9,6 +9,7 @@
 //   ③ تصنيفُ وحدةٍ مبلوغة (‏`persistence`) ⇒ `staleClassified`.
 //   ④ سببٌ فارغ ⇒ `malformed`.
 // و⑤ الأعدادُ الخامُّ على stdout لا يُغيِّرُها التصنيف (‏ليس إخفاءً).
+// و⑥ انحدارٌ: بعدَ `npm run build` كانَ `.mjs` المولَّدُ يجعلُ `root-of-trust` صفراً كاذباً (‏رسبَ به ① في `pre-push`).
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -109,4 +110,18 @@ test('⑤ الأعدادُ الخامُّ لا يُغيِّرُها التصني
   assert.equal(plain.status, 0);
   assert.equal(plain.verdict, null);
   assert.deepEqual(measure(['--classified', CLASSIFIED]).raw, plain.raw);
+});
+
+test('⑥ `.mjs` مولَّدٌ بجوارِ مصدرِه `.mts` لا يجعلُ الوحدةَ صفراً كاذباً (‏ما بعدَ `npm run build`)', () => {
+  const dir = registerTmpRoot(fs.mkdtempSync(path.join(os.tmpdir(), 'xuux-wl669-build-')));
+  fs.mkdirSync(path.join(dir, 'src', 'built'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'src', 'built', 'x.mts'), 'export const x = 1;\n');
+  fs.writeFileSync(path.join(dir, 'src', 'built', 'x.mjs'), 'export const x = 1;\n');
+  fs.writeFileSync(
+    path.join(dir, 'entry.mjs'),
+    "import { x } from './src/built/x.mjs';\nvoid x;\n",
+  );
+  const r = spawnSync(process.execPath, [TOOL, 'entry.mjs'], { cwd: dir, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout.trim()), { built: { total: 1, reached: 1 } });
 });
