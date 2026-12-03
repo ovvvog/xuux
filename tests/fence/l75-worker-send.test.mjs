@@ -16,19 +16,26 @@ import { L75_SEND_SRC } from '../helpers/fence-harness.mjs';
 const OLD_SEND_SRC = `const send = (m) => { if (process.connected) { try { process.send(m); } catch {} } };`;
 
 /**
- * عاملٌ: يُبلِغُ أباه `ready` ثمّ يحجبُ حلقةَ أحداثِه حتى يتبنّاه غيرُه (‏`process.ppid` يتغيّر) — النواةُ تُغلِقُ ملفّاتِ
- * الأبِ الميّتِ قبلَ التبنّي، فالقناةُ مكسورةٌ حتماً ولم تُعالَجْ `disconnect` بعد — ثمّ يُرسِل، ويكتبُ `survived` بعدَ
- * 400 ms إن بقيَ حيّاً. لا افتراضَ توقيتٍ للإقلاع (‏المراجعةُ A، F1: نسخةُ الـ200 ms كانت ترسبُ تحتَ الحمل).
+ * عاملٌ: يُبلِغُ أباه `ready` ثمّ يحجبُ حلقةَ أحداثِه حتى يتبنّاه غيرُه (‏`process.ppid` يتغيّر) **ويختفيَ الأبُ من
+ * `/proc`** — ثمّ يُرسِل، ويكتبُ `survived` بعدَ 400 ms إن بقيَ حيّاً. لا افتراضَ توقيتٍ للإقلاع (‏المراجعةُ A، F1).
+ *
+ * ‏`WL-672` (‏`LIVE-82`): كانَ الشرطُ تغيُّرَ `ppid` وحدَه على افتراضِ أنّ «النواةَ تُغلِقُ ملفّاتِ الأبِ الميّتِ قبلَ
+ * التبنّي». وهذا لا يصحُّ لعمليّةٍ متعدّدةِ الخيوط (‏Node كذلك): كلُّ خيطٍ يُغلِقُ نصيبَه من جدولِ الملفّاتِ ثمّ
+ * يُبلِّغ، والتبنّي يقعُ حينَ يخرجُ خيطٌ لا يجدُ خيطاً حيّاً بلا `PF_EXITING` — وقد يكونُ خيطٌ آخرُ لم يُغلِقْ بعدُ،
+ * فتبقى القناةُ مفتوحةً لحظةً بعدَ التبنّي، فينجحُ الإرسالُ ولا `EPIPE`. وهذا ما سجّلَه CI في محاولةِ #680 الثانية
+ * حرفيّاً: «reparented=true connected=true» ثمّ «survived». أمّا اختفاءُ `/proc/<الأب>` فلا يقعُ إلّا بعدَ حصادِه،
+ * والحصادُ لا يقعُ إلّا بعدَ خروجِ خيوطِه كلِّها وإغلاقِها — فالقناةُ مكسورةٌ حتماً، و`disconnect` لم تُعالَجْ بعد.
  * @param {string} sendSrc
  */
 const workerSrc = (sendSrc) => `
 ${sendSrc}
 process.on('disconnect', () => {});
+const { existsSync } = require('node:fs');
 const orig = process.ppid;
 process.send({ type: 'ready' });
 const until = Date.now() + 20000;
-while (process.ppid === orig && Date.now() < until) { /* حلقةُ الأحداثِ محجوبة: نهايةُ القناةِ لم تُعالَج */ }
-process.stderr.write('reparented=' + (process.ppid !== orig) + ' connected=' + process.connected + '\\n');
+while ((process.ppid === orig || existsSync('/proc/' + orig)) && Date.now() < until) { /* حلقةُ الأحداثِ محجوبة: نهايةُ القناةِ لم تُعالَج */ }
+process.stderr.write('reparented=' + (process.ppid !== orig) + ' reaped=' + !existsSync('/proc/' + orig) + ' connected=' + process.connected + '\\n');
 send({ type: 'l75/wrote', n: 1 });
 setTimeout(() => {
   process.stderr.write('survived\\n');
@@ -69,14 +76,22 @@ function orphanedWorkerOutcome(sendSrc) {
 
 test('WL-636 SUP-06: الإرسالُ القديمُ إلى مُشرِفٍ ميّتٍ قبلَ disconnect ⇒ EPIPE غيرُ متزامنٍ يقتلُ العاملَ (الضابطُ: النافذةُ مصنوعة)', async () => {
   const stderr = await orphanedWorkerOutcome(OLD_SEND_SRC);
-  assert.match(stderr, /reparented=true connected=true/u, `النافذةُ لم تُصنَع:\n${stderr}`);
+  assert.match(
+    stderr,
+    /reparented=true reaped=true connected=true/u,
+    `النافذةُ لم تُصنَع:\n${stderr}`,
+  );
   assert.match(stderr, /Unhandled 'error' event[\s\S]*EPIPE/u, stderr);
   assert.doesNotMatch(stderr, /survived/u, stderr);
 });
 
 test('WL-636 SUP-06: L75_SEND_SRC في النافذةِ نفسِها ⇒ لا EPIPE غيرُ معالَج، والعاملُ يبقى حتى يخرجَ بنفسِه', async () => {
   const stderr = await orphanedWorkerOutcome(L75_SEND_SRC);
-  assert.match(stderr, /reparented=true connected=true/u, `النافذةُ لم تُصنَع:\n${stderr}`);
+  assert.match(
+    stderr,
+    /reparented=true reaped=true connected=true/u,
+    `النافذةُ لم تُصنَع:\n${stderr}`,
+  );
   assert.doesNotMatch(stderr, /EPIPE|Unhandled/u, stderr);
   assert.match(stderr, /survived/u, stderr);
 });

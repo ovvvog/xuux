@@ -1389,8 +1389,10 @@ test('R12/COUNT — عددُ الصنفِ في سطرِ «العدد:» من ا�
 test('R12/COUNT — غيابُ «**N صفّاً**» أو صنفٍ من سطرِ «العدد:» يُسقِطُ (‏فشلٌ مغلق)، والصنفُ يُعلَنُ ولو صفراً ولا يُحذَف', () => {
   const tmp = cloneRepo();
   try {
-    mutateText(tmp, REG, '**69 صفّاً،', '**صفوفاً،');
-    mutateText(tmp, REG, ' · **B = 2**', '');
+    // العددانِ يُقرآنِ من السجلِّ لا يُكتَبانِ حرفيّاً (‏`WL-673`): رفعَ `WL-672` صنفَ B من 2 إلى 3 بصفِّ `LIVE-82`
+    // فصارَ النصُّ الحرفيُّ «B = 2» غائباً ورسبَ الاختبارُ قبلَ أن يقيسَ الحاجز. التأكيداتُ كما هي.
+    mutateText(tmp, REG, /\*\*\d+ صفّاً،/u, '**صفوفاً،');
+    mutateText(tmp, REG, / · \*\*B = \d+\*\*/u, '');
     const { code, stderr } = runGuardWithOutput(tmp);
     assert.equal(code, 1, stderr);
     assert.match(stderr, /R12\/COUNT: نثرُ §8 لا يُعلِنُ/u);
