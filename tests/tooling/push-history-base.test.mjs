@@ -52,6 +52,7 @@ test('مستودعٌ حقيقيّ: فرعٌ فوقَ التكاملِ ⇒ origin
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const remote = path.join(dir, 'remote.git');
   const work = path.join(dir, 'work');
+  /** @type {NodeJS.ProcessEnv} */
   const env = {
     ...process.env,
     GIT_AUTHOR_NAME: 't',
