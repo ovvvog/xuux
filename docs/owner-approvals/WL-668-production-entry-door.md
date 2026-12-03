@@ -22,7 +22,7 @@
 | الملف | البصمةُ الحاليّة (‏قاعدةُ الفرع) | البصمةُ المطلوبُ إذنُها |
 | --- | --- | --- |
 | `scripts/production-entry.mjs` | `231273ea73fc5f41b883989ab8b66830f7d4e204` | `943a98e083ce6c97f5051870d94d5ee132da6d53` |
-| `src/door/production-door.mjs` | (‏جديد — خارجَ النطاقِ قبلَ الربط) | `c00f2712d075a37cff2bc664434a043af7e4adb3` |
+| `src/door/production-door.mjs` | (‏جديد — خارجَ النطاقِ قبلَ الربط) | `bb5202b209fe737b9de55359f03a1f9feeebe642` |
 | `src/persistence/db.mjs` | بلا تغيير — `8e543cb45b852da91ea84d4c59cc6682f4d52f94` | `8e543cb45b852da91ea84d4c59cc6682f4d52f94` |
 
 **لماذا `db.mjs` وهو لا يتغيّر؟** الحارسُ يحمي إغلاقَ استيرادِ `production-entry.mjs` ويقارنُه بالقاعدةِ

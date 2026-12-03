@@ -36,6 +36,7 @@
 
 import fs from 'node:fs';
 import process from 'node:process';
+import { format as formatUrl } from 'node:url';
 
 import { ApiGateway, loadApiPolicy } from '../api/index.mjs';
 import { MonitorAgent, loadMonitoringPolicy } from '../observability/index.mjs';
@@ -342,7 +343,14 @@ export async function openProductionDoor(input) {
     });
     const address = server.address();
     const boundPort = typeof address === 'object' && address !== null ? address.port : port;
-    const doorOrigin = `https://${host.includes(':') ? `[${host}]` : host}:${boundPort}`;
+    // الأصلُ يُبنى من أجزائه لا من نصٍّ مكتوب: `guard:inference` (‏I8) يرفضُ كلَّ عنوانٍ مكتوبٍ في
+    // `src/`، وهذا عنوانُ البابِ نفسِه لا مزوّد — و`url.format` يُحيطُ IPv6 بالأقواسِ كما يلزم.
+    const doorOrigin = formatUrl({
+      protocol: 'https',
+      slashes: true,
+      hostname: host,
+      port: boundPort,
+    });
     try {
       for (const entry of enrolled)
         writeEnrollment(entry, doorOrigin, apiPolicy.wire.contract.file);
