@@ -104,13 +104,17 @@ test('مستودعٌ حقيقيّ: فرعٌ فوقَ التكاملِ ⇒ origin
   }
 });
 
-test('الخطّافُ يصدّرُ القاعدةَ قبلَ guard:project-state (‏انحدار: حذفُ السطرِ يعيدُ الفجوة)', () => {
+test('الخطّافُ يمرّرُ القاعدةَ إلى guard:project-state وحدَه ولا يصدّرُها (‏انحدار: تصديرُها أسقطَ اختباراتِ الحاجز)', () => {
   const hook = readFileSync(path.join(ROOT, 'scripts/hooks/pre-push'), 'utf8');
-  const resolve = hook.indexOf('node scripts/lib/push-history-base.mjs');
-  const exported = hook.indexOf('export PROJECT_STATE_HISTORY_BASE');
-  const guard = hook.indexOf('npm run --silent guard:project-state');
-  assert.ok(
-    resolve > 0 && exported > resolve && guard > exported,
-    'الترتيب: حلٌّ ثمّ تصديرٌ ثمّ الحاجز',
+  const code = hook
+    .split('\n')
+    .filter((l) => !l.trimStart().startsWith('#'))
+    .join('\n');
+  const resolve = code.indexOf('node scripts/lib/push-history-base.mjs');
+  const guard = code.indexOf(
+    'PROJECT_STATE_HISTORY_BASE="$HISTORY_BASE" npm run --silent guard:project-state',
   );
+  assert.ok(resolve > 0 && guard > resolve, 'حلٌّ ثمّ تمريرٌ إلى الحاجزِ في السطرِ نفسِه');
+  assert.doesNotMatch(code, /export\s+PROJECT_STATE_HISTORY_BASE/, 'لا تصديرَ إلى بيئةِ validate');
+  assert.doesNotMatch(code, /^\s*PROJECT_STATE_HISTORY_BASE=/m, 'لا إسنادَ يبقى في بيئةِ الخطّاف');
 });
