@@ -1,0 +1,12 @@
+{
+  "note": "WL-673 delta to docs/external-review/evidence/wl667-council-2026-12-02/row-test-map.json after the WL-672 split. The WL-667 map is historical (measured on c78e90ca) and is not edited. Each entry replaces tests/persistence/backup-restore.test.mjs with the five files that now hold its 88 tests. No row is closed by this file.",
+  "replaces": "tests/persistence/backup-restore.test.mjs",
+  "with": [
+    "tests/persistence/backup-restore.test.mjs",
+    "tests/persistence/backup-staging.test.mjs",
+    "tests/persistence/restore-fence-guard.test.mjs",
+    "tests/persistence/backup-content-digest.test.mjs",
+    "tests/persistence/backup-digest-coverage.test.mjs"
+  ],
+  "rows": ["LIVE-78", "LIVE-78/CONTENT-INTEGRITY"]
+}

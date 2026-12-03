@@ -96,3 +96,22 @@
   يُمَسَّ هذا الملفّ.
 - مراجعةُ الربطِ نفسِه (‏`row-test-map.json`): هل يقيسُ الملفُّ المربوطُ ادّعاءَ الصفّ؟ هذا حكمٌ لا يُقاسُ بالعدّادات.
 - `RISK-0054 = NO-GO` حتى ق1–ق5. نجاحُ هذه الاختباراتِ ليسَ منها.
+
+## 5. ملحقٌ مؤرَّخ — `WL-673` (‏2026-12-03): قسمةُ `backup-restore` في `WL-672`
+
+**لا يُغلِقُ صفّاً ولا يُعدِّلُ ما سبق.** الجدولُ في §3 شهادةٌ على `c78e90ca` ويبقى كما هو. قسمَ `WL-672`
+`tests/persistence/backup-restore.test.mjs` (‏88 اختباراً) خمسةَ ملفّاتٍ بأسماءِ الاختباراتِ نفسِها، فصارَ صفّا
+`LIVE-78` و`LIVE-78/CONTENT-INTEGRITY` مربوطَين بالخمسةِ مكانَ الواحد
+(‏`docs/external-review/evidence/wl673-council-split-2026-12-03/row-test-map-delta.json`).
+
+| الملف | النتيجة (‏PostgreSQL 18، ‏`wl-672-live-82-split@8bb5494f`) |
+|---|---|
+| `persistence/backup-restore.test.mjs` | 26/26 (‏240 ث، استثناءُ `WL-601`؛ ‏41 ث) |
+| `persistence/backup-staging.test.mjs` | 22/22 (‏120 ث؛ ‏35 ث) |
+| `persistence/restore-fence-guard.test.mjs` | 10/10 (‏120 ث؛ ‏13 ث) |
+| `persistence/backup-content-digest.test.mjs` | 18/18 (‏120 ث؛ ‏25 ث) |
+| `persistence/backup-digest-coverage.test.mjs` | 12/12 (‏120 ث؛ ‏26 ث) |
+| **المجموع** | **88/88، 0 فشل، 0 تخطٍّ** — كما في §3 قبلَ القسمة |
+
+الخامّ: `docs/external-review/evidence/wl673-council-split-2026-12-03/summary.txt`. والصفّانِ **مفتوحانِ — لم يُحكَما**.
+

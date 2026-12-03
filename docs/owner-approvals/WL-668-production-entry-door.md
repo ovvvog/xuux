@@ -69,8 +69,90 @@
   مجهولٌ يُرفض؛ مفتاحٌ خاصٌّ يُرفض؛ إعادةُ التشغيلِ لا تُكرِّرُ المستهلِك.
 - **طفرتان مقيستان:** (١) مشهدُ `agents` من غيرِ السجلِّ الإنتاجيِّ ⇒ يسقطُ ① («لا يحملُ وكيلَ السجلِّ
   الإنتاجيّ: []»). (٢) `requestClientCertificate: false` ⇒ يسقطُ ②.
-- **بعدَ الإذن** يُضافُ اختبارٌ يُشغِّلُ `scripts/production-entry.mjs` عمليّةً منفصلةً ويُثبِتُ أنّه يخرجُ
-  بالرسالةِ نفسِها قبلَ البابِ ما دامَ `R3-A-01` مفتوحاً، وأنّ وضعاً مجهولاً لـ`XUUX_PRODUCTION_DOOR` لا يُقرأُ مغلقاً.
+- اختبارُ العمليّةِ على `production-entry.mjs` نفسِه أُضيفَ في `WL-672` قبلَ الإذن (‏انظرْ أدناه).
+
+## البصماتُ الكاملةُ وتطابقُها مع ما اختُبِر (‏`WL-673`، 2026-12-03)
+
+| الملف | `git hash-object` (‏blob) | SHA-256 |
+| --- | --- | --- |
+| `scripts/production-entry.mjs` — القاعدةُ (‏رأسُ التكامل `2e683021`) | `231273ea73fc5f41b883989ab8b66830f7d4e204` | `263c0e464126b82846478852025ae51dc9fae28a0f6fbf861e9f30a726437575` |
+| `scripts/production-entry.mjs` — **بعدَ الفرق (‏المطلوبُ إذنُه)** | `943a98e083ce6c97f5051870d94d5ee132da6d53` | `483e935b20c743d38975b40c3e442dfa3cf71ae5f8ffd904bee5ee2df1003c2a` |
+| `src/door/production-door.mjs` — **بلا تغيير، يدخلُ النطاق** | `bb5202b209fe737b9de55359f03a1f9feeebe642` | `7ccede73520f040cdfd5240f5647f6cee8e6f82060c0bb4bc394c7d265a597dd` |
+| `src/persistence/db.mjs` — **بلا تغيير، يدخلُ النطاق** | `8e543cb45b852da91ea84d4c59cc6682f4d52f94` | `2b9f667cac382329439990b6c7be5f104f22685b4abf9fde812cce55703992ce` |
+| ملفُّ الفرق `WL-668-production-entry-door.patch` (‏41 سطراً) | — | `8f461bdde72fa7d8ef71cc111a8698879e59fc0a9f73856ce337f3a5ee2090b2` |
+
+**كيف ثبتَ التطابق (‏مقيس، لا مفترَض):** شجرةُ عملٍ منفصلةٌ على `2e683021` ⇒ `git apply` للفرقِ أعلاه ⇒
+`git hash-object` و`sha256sum` للملفّاتِ الثلاثةِ فيها أعطيا القيمَ الثلاثَ الأخيرةَ حرفاً ⇒ على **هذه الشجرةِ نفسِها**:
+
+- `tests/door/production-door.test.mjs` (‏blob `520d6981…`) و`tests/door/production-entry-process.test.mjs`
+  (‏blob `0d42fd39…`): **12/12، 0 فشل، 0 تخطٍّ** على PostgreSQL 18 محلّيّ؛ وعلى الشجرةِ بلا الفرقِ 12/12 أيضاً.
+- `tests/sim/tpm-ceremony-guard.test.mjs`: **يرسبُ** (‏3 نجاح، 1 فشل) ويُسمّي بالضبط
+  `scripts/production-entry.mjs, src/door/production-door.mjs, src/persistence/db.mjs` — أي أنّ الحارسَ يعملُ
+  ولا إذنَ مُضافٌ بعد.
+
+**اختبارُ العمليّةِ صارَ موجوداً قبلَ الإذن** (‏`WL-672`، كانَ هنا «بعدَ الإذن»): يُشغِّلُ `production-entry.mjs`
+عمليّةً منفصلةً ويُثبِتُ الخروجَ برمزِ 1 قبلَ الباب: بلا بيئةِ إنتاج، وبلا `XUUX_FRESHNESS_BACKEND`، وبأيِّ قيمةٍ
+له (‏«is not supported»)، وبأيِّ قيمةٍ لـ`XUUX_PRODUCTION_DOOR`. وطفرةُ «`memory` مدعوم» تُسقِطُه.
+
+## الفرقُ الكامل (‏مطابقٌ بايتاً لملفِّ `.patch`)
+
+```diff
+diff --git a/scripts/production-entry.mjs b/scripts/production-entry.mjs
+index 231273ea..943a98e0 100755
+--- a/scripts/production-entry.mjs
++++ b/scripts/production-entry.mjs
+@@ -35,6 +35,7 @@
+  */
+ import { resolve } from 'node:path';
+ import { createProductionSystem } from '../src/production/entrypoint.mjs';
++import { openProductionDoor } from '../src/door/production-door.mjs';
+ 
+ async function main() {
+   const env = process.env;
+@@ -94,14 +95,28 @@ async function main() {
+     console.log('  King identity:', system.crown.king?.id ?? 'N/A');
+     console.log('  Audit log:', system.auditLog?.constructor?.name ?? 'N/A');
+ 
++    // LIVE-79 (WL-668): البابُ مغلقٌ ما لم يُعلَنْ XUUX_PRODUCTION_DOOR=mutual-tls؛ وفشلُ تركيبِه
++    // يُغلِقُ النظامَ ولا يتركُه قائماً بلا باب يُظَنُّ مفتوحاً.
++    /** @type {Awaited<ReturnType<typeof openProductionDoor>>} */
++    let door = null;
++    try {
++      door = await openProductionDoor({ system, env });
++    } catch (doorError) {
++      await system.close();
++      throw doorError;
++    }
++    console.log('  Door:', door === null ? 'closed (XUUX_PRODUCTION_DOOR unset)' : door.origin);
++
+     // الانتظار حتى إشارة الإيقاف
+     process.on('SIGTERM', async () => {
+       console.log('SIGTERM received, shutting down...');
++      await door?.close();
+       await system.close();
+       process.exit(0);
+     });
+     process.on('SIGINT', async () => {
+       console.log('SIGINT received, shutting down...');
++      await door?.close();
+       await system.close();
+       process.exit(0);
+     });
+```
+
+## ما يُطلَبُ من المالكِ حرفيّاً
+
+«أذنتُ بـ`WL668_OWNER_AUTHORIZED` = { `scripts/production-entry.mjs`: `943a98e0…`، `src/door/production-door.mjs`:
+`bb5202b2…`، `src/persistence/db.mjs`: `8e543cb4…` }» — أو الرفض، أو التأجيلُ حتى `R3-A-01`. **أيُّ تغييرٍ في
+أيِّ بايتٍ من الملفّاتِ الثلاثةِ بعدَ الإذنِ يُبطِلُه.** وتنبيه: إن عُدِّلَ `production-door.mjs` أو `db.mjs` لأيِّ
+سببٍ قبلَ الإذنِ (‏مثلاً إصلاحُ الديوانِ أدناه أو `LIVE-80`) تتغيّرُ بصمتُه ويُعادُ هذا الطلب.
+
+**توصيةُ المنفِّذ: الخيارُ 3 (‏التأجيلُ حتى قرارِ `R3-A-01`) مع إبقاءِ الحزمةِ جاهزة.** الأسباب: (١) بلا مصدرِ حداثةٍ
+لا تبلغُ العمليّةُ البابَ أصلاً (‏مقيسٌ بالاختبارِ ③)، فالربطُ اليومَ لا يُغيّرُ سلوكاً؛ (٢) الإذنُ يُجمِّدُ
+`src/api/` و`src/transport/` وغيرَهما في النطاقِ المحميّ، وفي `LIVE-80` والديوانِ تعديلاتٌ قادمةٌ قد تمسُّ ما
+يستوردُه البابُ فتُبطِلُ الإذنَ؛ (٣) قرارُ `R3-A-01` نفسُه يحتاجُ فرقاً محميّاً في الملفِّ ذاتِه (‏المقبسُ `null` حرفيّاً —
+`docs/decisions/WL-673-ext-6-freshness-practical.md` §5؛ والساعةُ ليست مانعاً: تُبنى من `config/time.yaml`)، فدمجُ الفرقَين في إذنٍ واحدٍ أقلُّ دورات.
+**وإن أرادَ المالكُ الربطَ الآن** فالخيارُ 1 آمنٌ بالقياس: مغلقٌ بالافتراض وفاشلٌ مغلق.
 
 ## خياراتُ المالك
 

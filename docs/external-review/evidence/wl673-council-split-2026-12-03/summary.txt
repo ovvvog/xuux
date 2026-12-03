@@ -1,0 +1,8 @@
+# WL-673 — re-measurement of the WL-672 split of tests/persistence/backup-restore.test.mjs
+# head: wl-672-live-82-split@8bb5494f (+ WL-673 docs only); PostgreSQL 18 (DATABASE_URL); node --test --test-concurrency=1
+tests/persistence/backup-restore.test.mjs exit=0 # tests 26 # pass 26 # fail 0 # skipped 0  [--test-timeout=240000, 41s]
+tests/persistence/backup-staging.test.mjs exit=0 # tests 22 # pass 22 # fail 0 # skipped 0  [--test-timeout=120000, 35s]
+tests/persistence/restore-fence-guard.test.mjs exit=0 # tests 10 # pass 10 # fail 0 # skipped 0  [--test-timeout=120000, 13s]
+tests/persistence/backup-content-digest.test.mjs exit=0 # tests 18 # pass 18 # fail 0 # skipped 0  [--test-timeout=120000, 25s]
+tests/persistence/backup-digest-coverage.test.mjs exit=0 # tests 12 # pass 12 # fail 0 # skipped 0  [--test-timeout=120000, 26s]
+# total: 88 tests, 88 pass, 0 fail, 0 skipped (WL-667 measured the unsplit file at 88/88 on c78e90ca)
