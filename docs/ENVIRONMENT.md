@@ -105,6 +105,9 @@
 | `XUUX_FENCE_WORKER_UID` | (‏`WL-533`) UID موجبٌ يُسقِطُ إليه العاملُ المعزول (‏0 مرفوض) | لا شيء (لازمٌ مع `XUUX_FENCE_ISOLATION=required`) | لا |
 | `XUUX_FENCE_WORKER_GID` | (‏`WL-533`) GID موجبٌ أساسيٌّ ومجموعةٌ إضافيّةٌ وحيدة | لا شيء (لازمٌ مع `XUUX_FENCE_ISOLATION=required`) | لا |
 | `XUUX_HALT_EPOCH_FLOOR` | مسارٌ مطلقٌ لحدِّ العهدِ الخارجيّ؛ يقرؤه العاملُ القارئُ لمفتاحِ الإيقافِ بسياجٍ أو بدونه (‏`WL-664`)، وغيابُ الملفِّ أو تلفُه يُقرأُ مغلقاً | لا شيء (لازمٌ مع `XUUX_DB_FENCE=required` **وفي الإنتاجِ للعامل**؛ لا مكوّنَ يكتبُه آليّاً — يحفظُه المشغّلُ ≥ 1 بعدَ أوّلِ توجيه) | لا |
+| `XUUX_PRODUCTION_DOOR` | (‏`WL-668`، `LIVE-79`) وضعُ بابِ الإنتاجِ (‏`src/door/production-door.mjs`): `mutual-tls` وحدَه يفتحُه، وأيُّ قيمةٍ أخرى تُرفَضُ `PRODUCTION_DOOR_MODE_UNSUPPORTED`. يُلزِمُ `STATE_TLS_CERT_FILE` و`STATE_TLS_KEY_FILE` و`STATE_TLS_CA_FILE` و`STATE_API_PORT`. **والبابُ غيرُ موصولٍ بـ`scripts/production-entry.mjs` بعد** (‏فرقٌ محميٌّ ينتظرُ إذنَ المالك) | لا شيء (البابُ مغلق) | لا |
+| `XUUX_PRODUCTION_DOOR_HOST` | (‏`WL-668`) عنوانُ ربطِ بابِ الإنتاج؛ لا افتراضَ له | لا شيء (لازمٌ مع `XUUX_PRODUCTION_DOOR=mutual-tls`) | لا |
+| `XUUX_DOOR_REPOSITORIES` | (‏`WL-668`) مصدرُ مشاهدِ البابِ غيرِ `agents`: `postgres` عبرَ `DATABASE_URL`. ومشهدُ `agents` من سجلِّ الوكلاءِ الإنتاجيِّ دائماً | لا شيء (لازمٌ مع البابِ المفتوح؛ لا سقوطَ إلى ذاكرةٍ فارغة) | لا |
 
 **متغيّراتُ سياجِ القاعدةِ (‏`WL-532`):** الأربعةُ تُقرأُ في `scripts/worker.mjs` و`src/fence/db-fence.mjs` و`src/persistence/db.mjs` حين `XUUX_DB_FENCE=required` وحدَه؛ والغيابُ هو الوضعُ القائمُ بلا سياج، وجعلُ السياجِ إلزاميّاً في الإنتاجِ قرارُ مالكٍ لم يُتَّخَذ.
 

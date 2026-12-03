@@ -22,7 +22,7 @@
 - **الـcommit:** على الفرع `wl-668-live-79-production-door` (‏انظرِ الطلب).
 - **الأثر:** صارَ للإنتاجِ بابٌ مبنيٌّ ومقيسٌ على مكوّناتِه هو، وما يفصلُه عن التشغيلِ قراران للمالكِ مُسمَّيان ببصماتِهما لا عملٌ هندسيٌّ مجهول.
 - **غيرُ متأثِّرٍ:** `docs/CURRENT_STATE.md` — سلوكُ نقطةِ الدخولِ الإنتاجيّةِ لم يتغيّر (‏الوحدةُ غيرُ موصولة)، ولا وصفَ فيه يصيرُ خطأً.
-- **الملفات المتأثرة:** `src/door/production-door.mjs`، `tests/door/production-door.test.mjs`، `docs/owner-approvals/WL-668-production-entry-door.md`، `docs/owner-approvals/WL-668-production-entry-door.patch`، `docs/roadmap/06-debt-register.md`، `tests/tooling/guard-doc-counts.test.mjs`، `docs/ROOT_OF_TRUST.md` (‏عددُ ملفّاتِ الاختبار 300→301)، `docs/roadmap/05-work-log.md`، `PROJECT_STATUS.md`، `docs/HANDOFF.md`
+- **الملفات المتأثرة:** `src/door/production-door.mjs`، `tests/door/production-door.test.mjs`، `docs/owner-approvals/WL-668-production-entry-door.md`، `docs/owner-approvals/WL-668-production-entry-door.patch`، `docs/roadmap/06-debt-register.md`، `tests/tooling/guard-doc-counts.test.mjs`، `docs/ROOT_OF_TRUST.md` (‏عددُ ملفّاتِ الاختبار 300→301)، `config/environment.yaml` و`docs/ENVIRONMENT.md` (‏إعلانُ `XUUX_PRODUCTION_DOOR` و`XUUX_PRODUCTION_DOOR_HOST` و`XUUX_DOOR_REPOSITORIES` — كشفَه `UF-08`)، `docs/roadmap/05-work-log.md`، `PROJECT_STATUS.md`، `docs/HANDOFF.md`
 
 ### [2026-12-02] — WL-667 — **شطرُ المنفِّذِ في صفوفِ المجلس: 49 صفّاً من 49 باختباراتٍ ناجحةٍ على رأسٍ مسمّى — بلا إغلاقٍ ولا حكم**
 

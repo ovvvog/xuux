@@ -293,6 +293,27 @@ variables:
     statement: >-
       مسارُ حدِّ العهدِ الخارجيّ للقراءةِ الصارمةِ (‏`D-14`): بلا حدٍّ صالحٍ لا قراءةَ RUNNING،
       وثلاثيّةٌ أقدمُ منه ⇒ `EPOCH_FLOOR_AHEAD`. لازمٌ حين `XUUX_DB_FENCE=required`.
+  - id: XUUX_PRODUCTION_DOOR
+    requiredIn: []
+    format: '^mutual-tls$'
+    secret: false
+    statement: >-
+      (`WL-668`، `LIVE-79`) وضعُ بابِ الإنتاجِ في `src/door/production-door.mjs`. الغيابُ = البابُ مغلق،
+      و`mutual-tls` يفتحُه بـTLS متبادلٍ إلزاماً؛ وأيُّ قيمةٍ أخرى ⇒ `PRODUCTION_DOOR_MODE_UNSUPPORTED`.
+  - id: XUUX_PRODUCTION_DOOR_HOST
+    requiredIn: []
+    format: '^.+$'
+    secret: false
+    statement: >-
+      (`WL-668`) عنوانُ ربطِ بابِ الإنتاج؛ لازمٌ حين `XUUX_PRODUCTION_DOOR=mutual-tls` ولا افتراضَ له
+      (‏غيابُه ⇒ `PRODUCTION_DOOR_HOST_REQUIRED`). والمنفذُ من `wire.doorPortEnv` في `config/api.yaml`.
+  - id: XUUX_DOOR_REPOSITORIES
+    requiredIn: []
+    format: '^postgres$'
+    secret: false
+    statement: >-
+      (`WL-668`) مصدرُ مشاهدِ البابِ غيرِ `agents` (‏`agents` من سجلِّ الوكلاءِ الإنتاجيِّ دائماً). المدعومُ
+      `postgres` عبرَ `DATABASE_URL`؛ وغيابُه ⇒ `PRODUCTION_DOOR_REPOSITORIES_REQUIRED` لا مستودعاتُ ذاكرةٍ فارغة.
   - id: WEIGHTS_DIR
     requiredIn: []
     format: '^/.*|^\./.*'
