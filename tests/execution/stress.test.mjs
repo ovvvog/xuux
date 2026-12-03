@@ -8,11 +8,15 @@
  */
 
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import test, { after, before } from 'node:test';
 
-import { percentile, runStress } from '../../scripts/stress.mjs';
+import { drainTasks, percentile, runStress } from '../../scripts/stress.mjs';
 import { TaskLifecycle } from '../../src/execution/lifecycle.mjs';
 import { createTaskQueue } from '../../src/execution/queue.mjs';
+import { HaltSwitch, KingIdentity } from '../../src/root-of-trust/index.mjs';
 import { up } from '../../src/persistence/migrator.mjs';
 import { createIsolatedDatabase, skipWithoutDatabase } from '../helpers/pg.mjs';
 
@@ -76,6 +80,63 @@ test(
     assert.ok(
       totalAttempts <= tasks * 1.25,
       `إعادات أكثر من المقبول: ${totalAttempts} محاولة لـ${tasks} مهمة`,
+    );
+  },
+);
+
+// WL-675: رسوبُ CI «23 !== 24» على #685 (‏التشغيلُ 47100004227، المحاولةُ 1) — التصريفُ كانَ جولةً واحدةً بـ`stopWhenIdle`
+// و«الفراغُ» هناك «لا مهمّةَ قابلةً للحجزِ الآن». مهمّةٌ مؤجَّلةٌ (‏كالمُعادةِ للمحاولةِ بتأجيلٍ تراجعيّ) تبقى بعدَ خروجِ العمّال.
+// الانحدار: مهمّةٌ تُتاحُ بعدَ أن يفرغَ العمّالُ من غيرِها — الجولةُ الواحدةُ تُصرِّفُ 2 من 3.
+test(
+  'WL-675: مهمّةٌ مؤجَّلةٌ لا تُترَك — التصريفُ يتكرّرُ حتى لا يبقى غيرُ نهائيّ',
+  { skip: skipWithoutDatabase },
+  async (t) => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'wl675-halt-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const haltGuard = new HaltSwitch(path.join(dir, 'state', 'halt.json'), new KingIdentity(), {
+      fsync: false,
+    });
+    const queue = createTaskQueue({ pool: pool() });
+    const DELAY_MS = 1500;
+    for (let index = 0; index < 3; index += 1) {
+      await queue.enqueue(
+        {
+          action: 'اختبار.نجاح',
+          target: `stress/wl675/${index}`,
+          actorId: 'actor-wl675',
+          idempotencyKey: `wl675-${index}`,
+          payload: { index },
+          timeoutMs: 15_000,
+          memoryLimitMb: 96,
+          ...(index === 2 ? { availableAt: new Date(Date.now() + DELAY_MS) } : {}),
+        },
+        { decisionId: 'decision-wl675' },
+      );
+    }
+    const startedAt = Date.now();
+    const r = await drainTasks({
+      pool: pool(),
+      queue,
+      haltGuard,
+      workers: 2,
+      targetPrefix: 'stress/wl675/',
+      pollMs: 20,
+      deadlineMs: 60_000,
+    });
+    assert.equal(
+      r.succeeded,
+      3,
+      `صُرِّفَ ${r.succeeded} من 3 في ${r.rounds} جولة — المؤجَّلةُ تُركَت`,
+    );
+    assert.equal(r.pending, 0);
+    assert.ok(r.rounds >= 2, 'المؤجَّلةُ لم تكن مؤجَّلةً حقّاً ⇒ الاختبارُ لا يقيسُ شيئاً');
+    assert.ok(Date.now() - startedAt >= DELAY_MS - 50, 'صُرِّفَت قبلَ موعدِها');
+    const left = await pool().query(
+      `SELECT state, count(*)::int AS n FROM state.tasks WHERE starts_with(target, 'stress/wl675/') GROUP BY state`,
+    );
+    assert.deepEqual(
+      left.rows.map((x) => [x.state, x.n]),
+      [[TaskLifecycle.SUCCEEDED, 3]],
     );
   },
 );
