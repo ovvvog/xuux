@@ -23,7 +23,15 @@ unset GIT_DIR GIT_PREFIX GIT_WORK_TREE
 
 echo "🧭 حاجزُ ذاكرةِ المشروعِ (npm run guard:project-state)..."
 git fetch --quiet origin main 2>/dev/null || echo "   (تعذّرَ جلبُ origin/main — يُقاسُ على المحلّيِّ منه)"
-if ! npm run --silent guard:project-state; then
+# WL-674: بقاءُ التاريخِ على فرعِ التكاملِ المصرَّحِ (‏كما في CI) لا على `main` وحدَه — `scripts/lib/push-history-base.mjs`.
+git fetch --quiet origin wl-532-533-integration 2>/dev/null || true
+# للحاجزِ وحدَه لا للبيئة: `npm run validate` بعدَه يُشغِّلُ اختباراتِ الحاجزِ في مستودعاتٍ مؤقّتةٍ بلا هذا الفرع —
+# تصديرُه كانَ يُسقِطُها كلَّها بـ«قاعدةُ التاريخِ الحرفيّةُ لا تُحَلّ» (‏مقيسٌ في دفعِ WL-674 الأوّل: 22 رسوباً).
+HISTORY_BASE="${PROJECT_STATE_HISTORY_BASE:-$(node scripts/lib/push-history-base.mjs 2>/dev/null)}"
+if [ -n "$HISTORY_BASE" ]; then
+  echo "   بقاءُ التاريخِ يُقاسُ أيضاً على ${HISTORY_BASE}"
+fi
+if ! PROJECT_STATE_HISTORY_BASE="$HISTORY_BASE" npm run --silent guard:project-state; then
   echo ""
   echo "⛔ ذاكرةُ المشروعِ لا تُطابِقُ التغييرَ. الدفعُ محظور."
   echo "   حدِّثْ سجلَّ الأعمالِ واللوحةَ وما تأثَّرَ في الحزمةِ نفسِها — الدورةُ في AGENTS.md."
