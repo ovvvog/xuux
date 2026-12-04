@@ -1,0 +1,82 @@
+{
+  "attempt": 1,
+  "conclusion": "success",
+  "createdAt": "2026-12-04T08:08:05Z",
+  "databaseId": 47294893968,
+  "event": "workflow_dispatch",
+  "headSha": "ccf5e0f9d12b41cf139c8093814ab8585bfa3b33",
+  "status": "completed",
+  "updatedAt": "2026-12-04T09:02:50Z",
+  "url": "https://github.com/ovvvog/xuux/actions/runs/47294893968",
+  "backupRestore": {
+    "tests": 26,
+    "fail": 0,
+    "s": 80.9,
+    "limitS": 240,
+    "marginPct": 66.3
+  },
+  "family": [
+    {
+      "file": "backup-staging",
+      "calls": 14,
+      "unparsed": 0,
+      "tests": 22,
+      "failed": 0,
+      "skipped": 0,
+      "sumS": 66.5,
+      "maxS": 13.6
+    },
+    {
+      "file": "restore-fence-guard",
+      "calls": 7,
+      "unparsed": 0,
+      "tests": 10,
+      "failed": 0,
+      "skipped": 0,
+      "sumS": 26.8,
+      "maxS": 6.5
+    },
+    {
+      "file": "backup-content-digest",
+      "calls": 9,
+      "unparsed": 0,
+      "tests": 18,
+      "failed": 0,
+      "skipped": 0,
+      "sumS": 40.4,
+      "maxS": 8.4
+    },
+    {
+      "file": "backup-digest-coverage",
+      "calls": 10,
+      "unparsed": 0,
+      "tests": 12,
+      "failed": 0,
+      "skipped": 0,
+      "sumS": 47.5,
+      "maxS": 10.8
+    }
+  ],
+  "sup06": [
+    {
+      "t": "WL-636 SUP-06: الإرسالُ القديمُ إلى مُشرِفٍ ميّتٍ قبلَ disco",
+      "r": {
+        "ok": true,
+        "skip": false,
+        "d": 74.929161
+      }
+    },
+    {
+      "t": "WL-636 SUP-06: L75_SEND_SRC في النافذةِ نفسِها ⇒ لا EPIPE غي",
+      "r": {
+        "ok": true,
+        "skip": false,
+        "d": 461.197991
+      }
+    }
+  ],
+  "familyTests": 62,
+  "criterion1": true,
+  "criterion2": true,
+  "green": true
+}

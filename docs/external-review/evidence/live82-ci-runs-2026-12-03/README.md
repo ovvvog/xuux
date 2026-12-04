@@ -33,6 +33,25 @@
 - **الاستنتاج (‏استدلالٌ لا إعادةُ إنتاج):** توقّفَ المُشغِّلُ نفسُه عن الاستجابة، فلم يُبلِّغ ولم يُنفِّذ الإلغاءَ ولا خطواتِ التنظيف حتّى أُسقِطَت الوظيفة. لا عيبَ في الكودِ يُصلَح، فلم يُغيَّر كودٌ ولا مهلة. **ومع ذلك لا يُعدُّ التشغيلُ أخضر ولا يُستثنى من العدّ** — المعيارُ «عشرٌ خضراءُ متتالية»، وتصنيفُ أسبابِ الإلغاءِ لاستثنائِها قرارٌ للمالك لا للمنفِّذ.
 - **ملاحظة:** التعديلُ الذي جرّبتُه (‏سقفٌ على `execFileSync` في ملفِّ الاختبار) سُحِبَ قبلَ الإيداع، لأنّ مسوِّغَه — «المهلةُ لا تنطلق» — ثبتَ خطؤه بالمِسبار.
 
-## السلسلةُ الثالثة
+## السلسلةُ الثالثة — **عشرٌ خضراءُ متتالية** (‏اكتملَ المعيارُ العدديّ)
 
-بدأَت بالتشغيلِ [47244254230](https://github.com/ovvvog/xuux/actions/runs/47244254230) (‏إطلاقٌ يدويٌّ على `ccf5e0f9`) — تُسجَّلُ في `streak-3/`.
+| # | التشغيل | الحدث | الرأس | النتيجة | `backup-restore.test.mjs` | الأربعةُ المقسومة (‏اختبارات/مجموعُ الزمن) | العائلة | SUP-06 | الحكم |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | [47244254230](https://github.com/ovvvog/xuux/actions/runs/47244254230) | workflow_dispatch | `ccf5e0f9` | success | 73.7 ث / 240 (‏هامش 69.3%) | backup-staging 22/53.1 ث · restore-fence-guard 10/22.4 ث · backup-content-digest 18/33.4 ث · backup-digest-coverage 12/38.7 ث | 62/62 | ✓✓ | أخضر |
+| 2 | [47250827085](https://github.com/ovvvog/xuux/actions/runs/47250827085) | workflow_dispatch | `ccf5e0f9` | success | 82.5 ث / 240 (‏هامش 65.6%) | backup-staging 22/68.4 ث · restore-fence-guard 10/27.9 ث · backup-content-digest 18/41.3 ث · backup-digest-coverage 12/48.7 ث | 62/62 | ✓✓ | أخضر |
+| 3 | [47257949339](https://github.com/ovvvog/xuux/actions/runs/47257949339) | workflow_dispatch | `ccf5e0f9` | success | 62.3 ث / 240 (‏هامش 74%) | backup-staging 22/45.3 ث · restore-fence-guard 10/18.3 ث · backup-content-digest 18/27.4 ث · backup-digest-coverage 12/32 ث | 62/62 | ✓✓ | أخضر |
+| 4 | [47262910936](https://github.com/ovvvog/xuux/actions/runs/47262910936) | workflow_dispatch | `ccf5e0f9` | success | 66.8 ث / 240 (‏هامش 72.2%) | backup-staging 22/54.8 ث · restore-fence-guard 10/25.4 ث · backup-content-digest 18/32.5 ث · backup-digest-coverage 12/39.7 ث | 62/62 | ✓✓ | أخضر |
+| 5 | [47268785306](https://github.com/ovvvog/xuux/actions/runs/47268785306) | workflow_dispatch | `ccf5e0f9` | success | 73 ث / 240 (‏هامش 69.6%) | backup-staging 22/52.5 ث · restore-fence-guard 10/23.3 ث · backup-content-digest 18/32.5 ث · backup-digest-coverage 12/39.3 ث | 62/62 | ✓✓ | أخضر |
+| 6 | [47274578801](https://github.com/ovvvog/xuux/actions/runs/47274578801) | workflow_dispatch | `ccf5e0f9` | success | 41.8 ث / 240 (‏هامش 82.6%) | backup-staging 22/34.5 ث · restore-fence-guard 10/13.7 ث · backup-content-digest 18/21.8 ث · backup-digest-coverage 12/25.2 ث | 62/62 | ✓✓ | أخضر |
+| 7 | [47279136369](https://github.com/ovvvog/xuux/actions/runs/47279136369) | workflow_dispatch | `ccf5e0f9` | success | 55.1 ث / 240 (‏هامش 77%) | backup-staging 22/44.5 ث · restore-fence-guard 10/18.7 ث · backup-content-digest 18/28 ث · backup-digest-coverage 12/32.4 ث | 62/62 | ✓✓ | أخضر |
+| 8 | [47284317106](https://github.com/ovvvog/xuux/actions/runs/47284317106) | workflow_dispatch | `ccf5e0f9` | success | 60.3 ث / 240 (‏هامش 74.9%) | backup-staging 22/49 ث · restore-fence-guard 10/19.1 ث · backup-content-digest 18/29.4 ث · backup-digest-coverage 12/34 ث | 62/62 | ✓✓ | أخضر |
+| 9 | [47289864967](https://github.com/ovvvog/xuux/actions/runs/47289864967) | workflow_dispatch | `ccf5e0f9` | success | 41.5 ث / 240 (‏هامش 82.7%) | backup-staging 22/34 ث · restore-fence-guard 10/13.4 ث · backup-content-digest 18/21.9 ث · backup-digest-coverage 12/24.9 ث | 62/62 | ✓✓ | أخضر |
+| 10 | [47294893968](https://github.com/ovvvog/xuux/actions/runs/47294893968) | workflow_dispatch | `ccf5e0f9` | success | 80.9 ث / 240 (‏هامش 66.3%) | backup-staging 22/66.5 ث · restore-fence-guard 10/26.8 ث · backup-content-digest 18/40.4 ث · backup-digest-coverage 12/47.5 ث | 62/62 | ✓✓ | أخضر |
+
+
+
+- العشرُ كلُّها `workflow_dispatch` على `ccf5e0f9`، وهو رأسُ فرعِ التكاملِ طوالَ العدّ. لم يقعْ على الفرعِ تشغيلٌ آخرُ بينَ 01:31 و09:03 (‏UTC، 2026-12-04)، ولم يُعَدْ أيُّ تشغيل. الحدودُ (‏120/240 ث، وسقفُ الوظيفةِ 60 د) والاختباراتُ والتخطّياتُ كما هي.
+- **المعيار (‏١):** أبطأُ `backup-restore` بلغَ 82.5 ث من 240، أي بهامشٍ أدناهُ 65.6% (‏الشرطُ ≥ 25%). وأكبرُ مجموعٍ في الملفّاتِ الأربعةِ المقسومة 68.4 ث من 90، والعائلةُ 62/62 في كلِّ تشغيل.
+- **المعيار (‏٢):** اختبارا SUP-06 ‏`ok` بلا تخطٍّ في العشرِ كلِّها.
+- **زمنُ الوظيفة (‏ملاحظةُ خطر):** 36.4–55.8 د، والوسيطُ 44.2 د. التشغيلُ 2 بلغَ 55.8 د من سقفِ 60، فهامشُ السقفِ في أبطأِ مُشغِّلٍ نحوُ 7%. هذا خارجَ معيارِ `LIVE-82`، لكنّه خطرُ إلغاءٍ قائمٌ مُعلَن.
+- **حدٌّ مُعلَن:** الرأسُ المقيسُ `ccf5e0f9` لا يحوي إصلاحَي #686 (‏`WL-675`) و#687 (‏`WL-676`)، فالعشرُ تقيسُ الشجرةَ المدموجةَ كما هي لا تلك الإصلاحات.
