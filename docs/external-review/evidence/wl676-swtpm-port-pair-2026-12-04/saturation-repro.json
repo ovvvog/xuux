@@ -1,0 +1,7 @@
+{
+  "connections": 30000,
+  "uniqueTimeWaitInEphemeral_even_odd": "14112 0",
+  "evenPortsInRange": 14116,
+  "oldPath_bind0": { "pass": 1, "fail": 19 },
+  "newPath_outsideRange": { "pass": 20, "fail": 0 }
+}
