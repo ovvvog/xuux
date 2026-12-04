@@ -130,11 +130,46 @@ function portFree(port) {
   });
 }
 
-/** زوجُ منافذَ حرّة `(p, p+1)` — TCTI الـswtpm يفترضُ منفذَ التحكّمِ التاليَ لمنفذِ الخادم. */
-export async function freePortPair() {
-  for (let i = 0; i < 50; i += 1) {
-    const p = await freePort();
-    if (p < 65535 && (await portFree(p + 1))) return p;
+/**
+ * مدى المنافذِ المؤقّتةِ في النواة (‏`ip_local_port_range`)، أو `null` خارجَ Linux.
+ * @returns {{ low: number, high: number } | null}
+ */
+export function ephemeralPortRange(read = () => readFileSync('/proc/sys/net/ipv4/ip_local_port_range', 'utf8')) {
+  try {
+    const [low, high] = read().trim().split(/\s+/u).map(Number);
+    return Number.isInteger(low) && Number.isInteger(high) && low <= high ? { low, high } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** أدنى منفذٍ يُختارُ منه الزوجُ خارجَ المدى المؤقّت (‏فوقَ المنافذِ المعروفةِ والمسجَّلةِ الشائعة). */
+export const PAIR_FLOOR = 10_000;
+
+/**
+ * زوجُ منافذَ حرّة `(p, p+1)` — TCTI الـswtpm يفترضُ منفذَ التحكّمِ التاليَ لمنفذِ الخادم.
+ *
+ * `WL-676`: **يُختارُ خارجَ المدى المؤقّت.** في Linux يعطي `bind(0)` منفذاً فرديّاً ويأخذُ `connect()`
+ * الزوجيّ؛ وأدواتُ tpm2 تتّصلُ بالمحاكي آلافَ المرّاتِ فتتركُ مقابسَ عميلٍ في TIME_WAIT على المنافذِ
+ * الزوجيّةِ كلِّها تقريباً (‏قيسَ محلّيّاً 15,555 زوجيّاً و0 فرديّاً أثناءَ B2، والزوجيّةُ في 32768–60999
+ * ‏14,116)، ومقبسُ عميلٍ بلا `SO_REUSEADDR` في TIME_WAIT يمنعُ `listen` على منفذِه (‏`EADDRINUSE`)؛
+ * فكانَ `p+1` محجوزاً في المحاولاتِ الخمسينَ كلِّها (‏CI ‏47232145549، `SIM_NO_FREE_PORTS` في 7 ms).
+ * خارجَ المدى المؤقّتِ لا يضعُ `connect()` مقبساً، فلا TIME_WAIT. وخارجَ Linux (‏لا مدى معروف) يبقى
+ * المسلكُ القديم. الفحصُ لا يحجزُ المنفذَ حتى يربطَه المحاكي — كما كان.
+ *
+ * @param {{ range?: { low: number, high: number } | null, isFree?: (port: number) => Promise<boolean>,
+ *   anyPort?: () => Promise<number>, random?: () => number, attempts?: number }} [deps]
+ */
+export async function freePortPair(deps = {}) {
+  const range = deps.range === undefined ? ephemeralPortRange() : deps.range;
+  const isFree = deps.isFree ?? portFree;
+  const anyPort = deps.anyPort ?? freePort;
+  const random = deps.random ?? Math.random;
+  const attempts = deps.attempts ?? 50;
+  const top = range === null ? 0 : range.low - 2; // آخرُ p يبقى معه p+1 تحتَ المدى
+  for (let i = 0; i < attempts; i += 1) {
+    const p = top >= PAIR_FLOOR ? PAIR_FLOOR + Math.floor(random() * (top - PAIR_FLOOR + 1)) : await anyPort();
+    if (p < 65535 && (await isFree(p)) && (await isFree(p + 1))) return p;
   }
   throw codedError('SIM_NO_FREE_PORTS', 'no adjacent free port pair');
 }
