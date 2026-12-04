@@ -75,31 +75,16 @@ export async function runStress({ pool, tasks, workers, haltGuard, label = 'stre
   }
   const enqueueMs = Date.now() - enqueueStartedAt;
 
-  /** @type {number[]} */
-  const durations = [];
-  let succeeded = 0;
-  let failed = 0;
-
   const drainStartedAt = Date.now();
-  await Promise.all(
-    Array.from({ length: workers }, async (_unused, slot) => {
-      const worker = createWorker({
-        queue,
-        pool,
-        haltGuard: guard,
-        worker: `stress-worker-${slot}`,
-      });
-      const result = await worker.run({ stopWhenIdle: true, pollMs: 20, deadlineMs: 300_000 });
-      for (const tick of result.ticks) {
-        if (tick.outcome === 'done') {
-          succeeded += 1;
-          durations.push(tick.durationMs);
-        } else if (tick.outcome !== 'idle' && tick.outcome !== 'halted') {
-          failed += 1;
-        }
-      }
-    }),
-  );
+  const { succeeded, failed, durations } = await drainTasks({
+    pool,
+    queue,
+    haltGuard: guard,
+    workers,
+    targetPrefix: `stress/${label}/`,
+    pollMs: 20,
+    deadlineMs: 300_000,
+  });
   const drainMs = Math.max(1, Date.now() - drainStartedAt);
 
   return {
@@ -113,6 +98,67 @@ export async function runStress({ pool, tasks, workers, haltGuard, label = 'stre
     claimP50Ms: percentile(durations, 50),
     claimP95Ms: percentile(durations, 95),
   };
+}
+
+/**
+ * يصرّفُ مهامَّ القياسِ حتى لا يبقى منها غيرُ نهائيّ — لا حتى أوّلِ «فراغ».
+ *
+ * **`WL-675`:** كانَ التصريفُ جولةً واحدةً بـ`stopWhenIdle`، و«فراغٌ» هناك معناه «لا مهمّةَ قابلةً للحجزِ الآن»
+ * لا «لا مهمّةَ باقية». مهمّةٌ أُعيدت للمحاولةِ (‏فقدُ عقدٍ بنبضةٍ متأخّرة، أو فشلٌ قابلٌ للإعادة — والاختبارُ
+ * يقبلُ حتى 1.25 محاولةً لكلِّ مهمّةٍ لأنّ ذلك يقع) تُجدوَلُ بعدَ تأجيلٍ تراجعيّ، فيرى العمّالُ كلُّهم فراغاً
+ * ويخرجون وهي باقية: رسوبُ CI «23 !== 24» على #685 (‏التشغيلُ 47100004227، المحاولةُ 1). فالجولةُ تتكرّرُ ما بقيَ
+ * لهذا القياسِ مهمّةٌ في `created`/`authorized`/`scheduled`/`running`، بحدِّ المهلةِ نفسِه (‏لا مهلةَ جديدة).
+ * @param {{ pool: import('pg').Pool, queue: ReturnType<typeof createTaskQueue>,
+ *           haltGuard: { assertOperational: () => void }, workers: number, targetPrefix: string,
+ *           pollMs: number, deadlineMs: number }} options
+ * @returns {Promise<{ succeeded: number, failed: number, durations: number[], rounds: number, pending: number }>}
+ */
+export async function drainTasks({
+  pool,
+  queue,
+  haltGuard,
+  workers,
+  targetPrefix,
+  pollMs,
+  deadlineMs,
+}) {
+  const deadline = Date.now() + deadlineMs;
+  const team = Array.from({ length: workers }, (_unused, slot) =>
+    createWorker({ queue, pool, haltGuard, worker: `stress-worker-${slot}` }),
+  );
+  /** @type {number[]} */
+  const durations = [];
+  let succeeded = 0;
+  let failed = 0;
+  let rounds = 0;
+  /** @type {number} */
+  let pending;
+  for (;;) {
+    rounds += 1;
+    const remaining = Math.max(1, deadline - Date.now());
+    const results = await Promise.all(
+      team.map((worker) => worker.run({ stopWhenIdle: true, pollMs, deadlineMs: remaining })),
+    );
+    for (const result of results) {
+      for (const tick of result.ticks) {
+        if (tick.outcome === 'done') {
+          succeeded += 1;
+          durations.push(tick.durationMs);
+        } else if (tick.outcome !== 'idle' && tick.outcome !== 'halted') {
+          failed += 1;
+        }
+      }
+    }
+    const left = await pool.query(
+      `SELECT count(*)::int AS n FROM state.tasks
+        WHERE starts_with(target, $1) AND state IN ('created', 'authorized', 'scheduled', 'running')`,
+      [targetPrefix],
+    );
+    pending = Number(left.rows[0]?.['n'] ?? 0);
+    if (pending === 0 || Date.now() >= deadline) break;
+    await new Promise((resolve) => setTimeout(resolve, pollMs));
+  }
+  return { succeeded, failed, durations, rounds, pending };
 }
 
 /** مفتاح إيقاف محلّي للقياس فقط: القياس يجري على نظامٍ عاملٍ لا موقوف. */
