@@ -1,3 +1,49 @@
+### [2026-12-05] — WL-684 — **`LIVE-68`: تطبيقُ رقعتَي نشرِ حدِّ القارئِ بقرارِ المالكِ م1 (‏`WL-681` §10.4): `production-runtime.mts` ‏`67aa6a5b` ⇒ `5b6ebe24` بالبصماتِ حرفاً، وخريطةُ `WL684_OWNER_AUTHORIZED` في حارسِ `WL-429`، و3/3 وخمسُ طفراتٍ تسقط؛ منفَّذٌ مختبَرٌ غيرُ مغلق. `RISK-0054 = NO-GO`**
+
+- **المنفِّذ:** Perplexity Computer (‏Claude Opus 5.5، وكيلُ التنفيذِ للحزمِ المحميّة) بقرارِ المالكِ م1 (‏`LIVE-68` = س1) في `docs/decisions/WL-681-owner-reviewer-decision-package.md` وتوجيهِه المؤرَّخِ 2026-12-05.
+- **المسار والخطوة:** `WL-681` §15 الصفّ 1. الفرعُ `wl-684-live68-reader-floor` من رأسِ التكامل `c01eee32`. `main` و`#545` لم يُمسّا؛ لا نشرَ ولا هجرة؛ لا مهلةَ ولا تخطّيَ أُضيف.
+- **الحالةُ بعدَ العمل:** 🟨 `LIVE-68` منفَّذٌ مختبَرٌ (‏غيرُ مدموجٍ، فغيرُ مغلق). `RISK-0054 = NO-GO`.
+- **ما تمَّ فعلاً:**
+  1. **إعادةُ القياسِ قبلَ التطبيق** (‏`git hash-object` و`sha256sum`)، مطابقةٌ لـ§10.4 حرفاً:
+     - `src/root-of-trust/production-runtime.mts` ‏`67aa6a5b118958f97d2fb1ffdda5d934509ef70d` / `649fb4be…fdc8`.
+     - `tests/helpers/production-sovereign-rig.mjs` ‏`b09c31f976b3cb578eef679d961fb53f2bed059e` / `bac47fda…4163`.
+     - `src/root-of-trust/halt-switch.mts` ‏`617b2708…` / `609c1f01…2896` (‏للتحقّقِ أنّه لا يُمَسّ).
+     - الرقعتان: `WL-673-live-68-reader-floor.patch` ‏`e35095ea82daea9da5f3f1795ffe1f00e2fc6a0795a7fb722521e885558bb072`، و`-tests.patch` ‏`c08ef1d4036c5dfe933875bbdb93519f725b7c70b95faa20fb9b4e166e66738f`. و`git apply --check` ناجحٌ لكلتَيهما.
+  2. **التطبيقُ بالترتيب** ثمّ القياس: `production-runtime.mts` ‏`5b6ebe245baea7f67e78a90f59fc8b76a34e1736` / `459feef8…b231`، والحزامُ ‏`2b09d51a66f89bc50073f915d07d15c7bfbba400` / `814bb13f…6a1f`، والاختبارُ الجديدُ ‏`c337feb7f500f91c49593e5dbb86f430f67d9e22` / `3a44a955…0136` — مطابقةٌ لـ§10.4. و`halt-switch.mts` باقٍ `617b2708`.
+  3. **الإذنُ في الحارس:** خريطةٌ مسمّاةٌ `WL684_OWNER_AUTHORIZED` في `tests/sim/tpm-ceremony-guard.test.mjs` بملفٍّ واحدٍ وبصمتِه `5b6ebe24…`، مقدَّمةٌ في سلسلةِ «أحدثِ إذنٍ لكلِّ مسار» (‏فإرجاعُ الملفِّ إلى `67aa6a5b` رفضٌ). قيسَ قبلَها: الحارسُ يرسبُ مسمّياً `src/root-of-trust/production-runtime.mts` وحدَه؛ وبعدَها ينجح.
+  4. **الطفراتُ الخمسُ الموثَّقةُ** في `docs/owner-approvals/WL-673-console-and-halt-chain.md` ②، كلٌّ على `production-runtime.mts` ثمّ `npm run build` ثمّ الاختبارُ، ثمّ أُعيدَ الملفُّ (‏قيسَ `5b6ebe24` بعدَها):
+     - لا نشرَ عندَ الرفع ⇒ يسقطُ ①.
+     - لا نشرَ عندَ الإقلاع ⇒ يسقطُ ① و②.
+     - التخفيض (‏`current === value` بدلَ `>=`) ⇒ يسقطُ ②.
+     - إبقاءُ التالف ⇒ يسقطُ ②.
+     - قبولُ النسبيّ ⇒ يسقطُ ③.
+  5. **الترقيم:** `WL-682` و`WL-683` محجوزانِ لطلبَي المنسِّقِ غيرِ المدموجَين، فأُعلِنا فجوتَين في `config/work-log-ids.yaml` تُحذَفانِ عندَ دمجِهما (‏سابقةُ `WL-529`)، وشُرِحا في `docs/audit/work-log-id-map.md`.
+  6. **العدّاد:** ملفُّ الاختبارِ الجديدُ يرفعُ عددَ ملفّاتِ الاختبارِ 312 ⇒ 313 في `docs/ROOT_OF_TRUST.md` (‏`guard:doc-counts`).
+- **الدليل:**
+  - `npm run build` ⇒ 0، `npm run typecheck` ⇒ 0، `npm run lint` ⇒ 0.
+  - `node --test tests/production/wl-673-reader-floor-publish.test.mjs tests/root-of-trust/production-runtime*.test.mjs tests/root-of-trust/halt-switch*.test.mjs tests/sim/tpm-ceremony-guard.test.mjs` ⇒ 114 اختباراً: 108 نجاح، 0 رسوب، 6 تخطٍّ بيئيٌّ قائمٌ قبلَ الرقعة (‏`XUUX_HSM_TEST` غيرُ معلَن ×2، و`pwsh` غيرُ متاح ×4). والجديدُ 3/3.
+  - `npm run guard:project-state` ⇒ 0. والمجموعةُ الكاملةُ (‏ومنها ما يلزمُه PostgreSQL) على CI.
+- **ما لم يتمَّ ولماذا:**
+  - `LIVE-68` لا يُغلَق: يُغلَقُ بعدَ الدمجِ وبحكمِ المعيار. و`verifyHistory()` لا يقارنُ بالحدّ (‏مقصودٌ في `WL-673` ②)، والقيدُ المعلَنُ للمضيفِ الواحدِ باقٍ.
+  - `halt-switch.mts` و`scripts/worker.mjs` لم يُمَسّا بقرارِ م1.
+- **الديون:** `LIVE-68` منفَّذٌ مختبَرٌ (‏§4.6 و§8)، صنفُه B بلا تغيير. المصفوفة 68: D=49 · C=15 · B=2 · E=2 · A=0 · F=0. `RISK-0054 = NO-GO`.
+- **الـcommit:** على الفرع `wl-684-live68-reader-floor`.
+- **الأثر على المسارات الأخرى:** `WL-688` (‏م2) مكدَّسٌ على هذا الفرع، وخريطةُ §10.6 تُكرِّرُ بصمةَ `5b6ebe24` نفسَها.
+- **غيرُ متأثِّرٍ:** `docs/CURRENT_STATE.md` — لقطةٌ مؤرَّخةٌ بالكوميت، والرقعةُ غيرُ مدموجةٍ بعد؛ تُحدَّثُ بعدَ الدمج.
+- **الملفات المتأثرة:**
+  - `src/root-of-trust/production-runtime.mts`
+  - `tests/helpers/production-sovereign-rig.mjs`
+  - `tests/production/wl-673-reader-floor-publish.test.mjs`
+  - `tests/sim/tpm-ceremony-guard.test.mjs`
+  - `config/work-log-ids.yaml`
+  - `docs/audit/work-log-id-map.md`
+  - `docs/ROOT_OF_TRUST.md`
+  - `docs/roadmap/06-debt-register.md`
+  - `docs/roadmap/UNIFIED_DEBT_REGISTER.md`
+  - `docs/roadmap/05-work-log.md`
+  - `PROJECT_STATUS.md`
+  - `docs/HANDOFF.md`
+
 ### [2026-12-05] — WL-681 — **حزمةُ قرارِ المالكِ والمراجعِ الموحَّدة (‏`XUUX — OWNER & REVIEWER DECISION PACKAGE`): 8 مشكلاتٍ جذريّة، و17 ديناً غيرَ `D` و6 فجوات، و10 قراراتٍ للمالكِ وقرارٌ للمراجعِ و3 مشتركة، وبصماتُ الحزمِ المحميّةِ مقيسةٌ على `28615b5b`؛ لا تغييرَ محميّاً ولا إذن. `RISK-0054 = NO-GO`**
 
 - **المنفِّذ:** Perplexity Computer (‏Claude Opus 5.5) بتوجيهِ المالكِ في 2026-12-05 14:15 +03 («الوكيل يقدم التحليل والخيارات والتوصية، أما القرار النهائي فيعود إلى المالك والمراجع»).
