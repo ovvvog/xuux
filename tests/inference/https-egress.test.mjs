@@ -39,7 +39,7 @@ const TMP = registerTmpRoot(fs.mkdtempSync(path.join(os.tmpdir(), 'https-egress-
 const TRUSTED = issueMaterial(TMP, 'trusted');
 const KEY_ENV = 'EGRESS_PROVIDER_TEST_API_KEY';
 const CA_ENV = 'EGRESS_PROVIDER_TEST_CA_FILE';
-const SECRET = 'sk-test-egress-0123456789';
+const SECRET = 'sk-test-0123456789';
 const CALL = {
   model: { id: 'model:test', purpose: 'planning' },
   purpose: 'planning',
