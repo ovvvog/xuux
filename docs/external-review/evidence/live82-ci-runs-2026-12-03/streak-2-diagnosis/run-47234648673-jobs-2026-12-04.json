@@ -1,0 +1,776 @@
+[
+  {
+    "completed_at": "2026-12-04T01:20:09Z",
+    "conclusion": "cancelled",
+    "id": 144710428079,
+    "name": "فحص الجودة الكامل",
+    "runner_name": "GitHub Actions 1000004761",
+    "started_at": "2026-12-04T00:15:09Z",
+    "status": "completed",
+    "steps": [
+      {
+        "completed_at": "2026-12-04T00:15:11Z",
+        "conclusion": "success",
+        "name": "Set up job",
+        "number": 1,
+        "started_at": "2026-12-04T00:15:10Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T00:15:30Z",
+        "conclusion": "success",
+        "name": "Initialize containers",
+        "number": 2,
+        "started_at": "2026-12-04T00:15:11Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T00:15:38Z",
+        "conclusion": "success",
+        "name": "جلب المستودع",
+        "number": 3,
+        "started_at": "2026-12-04T00:15:30Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T00:15:44Z",
+        "conclusion": "success",
+        "name": "تهيئة Node.js من .nvmrc",
+        "number": 4,
+        "started_at": "2026-12-04T00:15:38Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T00:15:51Z",
+        "conclusion": "success",
+        "name": "تثبيت التبعيات من القفل",
+        "number": 5,
+        "started_at": "2026-12-04T00:15:44Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T00:15:51Z",
+        "conclusion": "success",
+        "name": "التحقّق من قناة pidfd عبر python3 (شرطٌ بيئيّ مُعلَن — إغلاق LIVE-47)",
+        "number": 6,
+        "started_at": "2026-12-04T00:15:51Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T00:15:52Z",
+        "conclusion": "success",
+        "name": "تثبيت PyNaCl مرجعَ libsodium لاختبار Ed25519 (WL-666)",
+        "number": 7,
+        "started_at": "2026-12-04T00:15:51Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T00:15:52Z",
+        "conclusion": "success",
+        "name": "تثبيت عميل PostgreSQL 18 المطابق للخادم",
+        "number": 8,
+        "started_at": "2026-12-04T00:15:52Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T00:15:52Z",
+        "conclusion": "success",
+        "name": "حاجز تطابق الإصدار (WL-046) — نفس النصّ الذي يُقاس محلّياً",
+        "number": 9,
+        "started_at": "2026-12-04T00:15:52Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T00:15:53Z",
+        "conclusion": "success",
+        "name": "حاجز حداثة لوحة الحالة (WL-171) — لا لوحةٌ تتجمَّدُ والسجلُّ يتقدَّمُ",
+        "number": 10,
+        "started_at": "2026-12-04T00:15:52Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T00:16:00Z",
+        "conclusion": "success",
+        "name": "حاجز ذاكرة المشروع (WL-329) — لا كودٌ يتقدَّمُ وذاكرتُه خلفَه",
+        "number": 11,
+        "started_at": "2026-12-04T00:15:53Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T00:16:00Z",
+        "conclusion": "success",
+        "name": "حاجز اتّصال ترقيم سجلّ الأعمال (WL-178) — لا مُدخلةٌ تزولُ صامتةً",
+        "number": 12,
+        "started_at": "2026-12-04T00:16:00Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T00:16:00Z",
+        "conclusion": "success",
+        "name": "حاجز التقدّم (WL-063) — لا نسبة تُقدَّر تقديراً ولا عدّاد ينحرف يدوّاً",
+        "number": 13,
+        "started_at": "2026-12-04T00:16:00Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T00:16:09Z",
+        "conclusion": "success",
+        "name": "فحص الأسلوب (ESLint)",
+        "number": 14,
+        "started_at": "2026-12-04T00:16:00Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T00:16:22Z",
+        "conclusion": "success",
+        "name": "فحص التنسيق (Prettier)",
+        "number": 15,
+        "started_at": "2026-12-04T00:16:09Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T00:16:35Z",
+        "conclusion": "success",
+        "name": "فحص الأنواع (TypeScript)",
+        "number": 16,
+        "started_at": "2026-12-04T00:16:22Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T00:16:37Z",
+        "conclusion": "success",
+        "name": "بناء نواة جذر الثقة (mts ← mjs)",
+        "number": 17,
+        "started_at": "2026-12-04T00:16:35Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T00:16:38Z",
+        "conclusion": "success",
+        "name": "فحص الأسرار",
+        "number": 18,
+        "started_at": "2026-12-04T00:16:37Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T00:16:39Z",
+        "conclusion": "success",
+        "name": "فحص مادة المفاتيح الخاصة (M2.03)",
+        "number": 19,
+        "started_at": "2026-12-04T00:16:38Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T00:16:54Z",
+        "conclusion": "success",
+        "name": "الهجرات — تقديم ثم تراجع ثم تقديم (M3.03)",
+        "number": 20,
+        "started_at": "2026-12-04T00:16:39Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T00:16:56Z",
+        "conclusion": "success",
+        "name": "النسخ الاحتياطي والاستعادة — تمرين فعلي بزمن معلَن (M3.07)",
+        "number": 21,
+        "started_at": "2026-12-04T00:16:54Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T00:16:56Z",
+        "conclusion": "success",
+        "name": "سياسة الاحتفاظ — تقرير جاف لا يحذف شيئاً (M3.08)",
+        "number": 22,
+        "started_at": "2026-12-04T00:16:56Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T00:16:56Z",
+        "conclusion": "success",
+        "name": "حاجز نظافة الجذور المؤقّتة (WL-219) — سياسةٌ تمنعُ عودةَ فئةِ LIVE-9 بأسماءٍ جديدةٍ",
+        "number": 23,
+        "started_at": "2026-12-04T00:16:56Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T00:17:06Z",
+        "conclusion": "success",
+        "name": "قياس R6-B-03 على قاعدة PostgreSQL حقيقية عبر TLS (WL-359)",
+        "number": 24,
+        "started_at": "2026-12-04T00:16:56Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T00:17:08Z",
+        "conclusion": "success",
+        "name": "قياس LIVE-39 — المعاملة المقرّ بها أمام فقد الطاقة (WL-360)",
+        "number": 25,
+        "started_at": "2026-12-04T00:17:06Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T00:17:23Z",
+        "conclusion": "success",
+        "name": "قياس LIVE-39 — القطع عند كل مرحلة وأخطاء الكتابة (WL-498)",
+        "number": 26,
+        "started_at": "2026-12-04T00:17:08Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T00:22:30Z",
+        "conclusion": "success",
+        "name": "اختبارات محاكي TPM على swtpm (WL-374) — دليل محاكاة لا عتاد",
+        "number": 27,
+        "started_at": "2026-12-04T00:17:23Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T00:22:34Z",
+        "conclusion": "success",
+        "name": "اختبارات التوكن الحقيقي على SoftHSM (WL-405) — دليل توكن لا عتاد",
+        "number": 28,
+        "started_at": "2026-12-04T00:22:30Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T00:22:39Z",
+        "conclusion": "success",
+        "name": "اختبارات العزل الحقيقي عبر userns (WL-405)",
+        "number": 29,
+        "started_at": "2026-12-04T00:22:34Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T00:22:39Z",
+        "conclusion": "success",
+        "name": "جلب رأس main مادّةً لقواعد الأساس (OPS-1) — قبل الاختبارات قصداً",
+        "number": 30,
+        "started_at": "2026-12-04T00:22:39Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T00:22:44Z",
+        "conclusion": "success",
+        "name": "جلب كوميتات المراجعة المعلَنة (R6-A-10) — قبل الاختبارات قصداً",
+        "number": 31,
+        "started_at": "2026-12-04T00:22:39Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T00:22:44Z",
+        "conclusion": "success",
+        "name": "جرد /tmp قبل الاختبارات (مرجعُ المقايسة)",
+        "number": 32,
+        "started_at": "2026-12-04T00:22:44Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:01:47Z",
+        "conclusion": "success",
+        "name": "الاختبارات",
+        "number": 33,
+        "started_at": "2026-12-04T00:22:44Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:01:47Z",
+        "conclusion": "success",
+        "name": "مقايسة /tmp بعد الاختبارات (WL-219) — لا جذرٌ يَبقى بأيِّ اسمٍ",
+        "number": 34,
+        "started_at": "2026-12-04T01:01:47Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:01:47Z",
+        "conclusion": "success",
+        "name": "خلاصة أعداد الاختبارات (LIVE-17) — عددٌ مقروءٌ لا يتعلّق برفع السجلّ",
+        "number": 35,
+        "started_at": "2026-12-04T01:01:47Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:01:49Z",
+        "conclusion": "success",
+        "name": "رفع مُخرَج TAP وخلاصته أثراً (LIVE-17)",
+        "number": 36,
+        "started_at": "2026-12-04T01:01:47Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:01:50Z",
+        "conclusion": "success",
+        "name": "رفع TAP للمحاكي أثرًا دائمًا (WL-434/WL-461)",
+        "number": 37,
+        "started_at": "2026-12-04T01:01:49Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:01:50Z",
+        "conclusion": "success",
+        "name": "التحقق من البذرة (المخططات + تماسك العدّادات)",
+        "number": 38,
+        "started_at": "2026-12-04T01:01:50Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:01:51Z",
+        "conclusion": "success",
+        "name": "التحقق من عدم انحراف السجلات المشتقة عن البذرة",
+        "number": 39,
+        "started_at": "2026-12-04T01:01:50Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:01:51Z",
+        "conclusion": "success",
+        "name": "حاجز التخويل — لا فعل حسّاس بلا سلطة معلَنة",
+        "number": 40,
+        "started_at": "2026-12-04T01:01:51Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:01:51Z",
+        "conclusion": "success",
+        "name": "حاجز التغليف — لا مادة سياديّة بلا مغلِّف",
+        "number": 41,
+        "started_at": "2026-12-04T01:01:51Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:01:52Z",
+        "conclusion": "success",
+        "name": "حاجز النسب — لا أصل بلا قيد",
+        "number": 42,
+        "started_at": "2026-12-04T01:01:51Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:01:52Z",
+        "conclusion": "success",
+        "name": "حاجز الذاكرة — لا استرجاع بلا عزل هوية",
+        "number": 43,
+        "started_at": "2026-12-04T01:01:52Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:01:53Z",
+        "conclusion": "success",
+        "name": "حاجز الاحتفاظ — لا صفّ يبقى بلا مدّة معلَنة",
+        "number": 44,
+        "started_at": "2026-12-04T01:01:52Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:01:54Z",
+        "conclusion": "success",
+        "name": "حاجز السجل — لا واقعة بلا قيد",
+        "number": 45,
+        "started_at": "2026-12-04T01:01:53Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:01:54Z",
+        "conclusion": "success",
+        "name": "حاجز المعرفة — لا دعوى بلا سند",
+        "number": 46,
+        "started_at": "2026-12-04T01:01:54Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:01:55Z",
+        "conclusion": "success",
+        "name": "حاجز الدستور — لا مادة بلا مرجع",
+        "number": 47,
+        "started_at": "2026-12-04T01:01:54Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:01:55Z",
+        "conclusion": "success",
+        "name": "حاجز التشريع — لا نفاذ بلا ربط وأمر موقَّع",
+        "number": 48,
+        "started_at": "2026-12-04T01:01:55Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:01:56Z",
+        "conclusion": "success",
+        "name": "حاجز القضاء — لا حكم بلا جلسة وسبب",
+        "number": 49,
+        "started_at": "2026-12-04T01:01:55Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:01:56Z",
+        "conclusion": "success",
+        "name": "حاجز المؤسسات — لا مؤسسة بلا ولاية",
+        "number": 50,
+        "started_at": "2026-12-04T01:01:56Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:01:56Z",
+        "conclusion": "success",
+        "name": "حاجز الولايات — لا ولاية بلا حدود معلَنة",
+        "number": 51,
+        "started_at": "2026-12-04T01:01:56Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:01:57Z",
+        "conclusion": "success",
+        "name": "حاجز الاتحاد — لا تفويض بلا سجل",
+        "number": 52,
+        "started_at": "2026-12-04T01:01:56Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:01:57Z",
+        "conclusion": "success",
+        "name": "حاجز السيادة — لا قرار سياديّ بلا تاج",
+        "number": 53,
+        "started_at": "2026-12-04T01:01:57Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:01:57Z",
+        "conclusion": "success",
+        "name": "حاجز التقارير — لا تقدير بلا إعلان",
+        "number": 54,
+        "started_at": "2026-12-04T01:01:57Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:01:58Z",
+        "conclusion": "success",
+        "name": "حاجز الرقابة — لا مقياس بلا مصدر",
+        "number": 55,
+        "started_at": "2026-12-04T01:01:57Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:01:58Z",
+        "conclusion": "success",
+        "name": "حاجز طبقة الواجهة (M9.02) — لا مسار بلا تخويل معلَن",
+        "number": 56,
+        "started_at": "2026-12-04T01:01:58Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:01:58Z",
+        "conclusion": "success",
+        "name": "حاجز عقد الواجهة المنشور (D-2) — لا عقد يفترق عن مولّده ببايت",
+        "number": 57,
+        "started_at": "2026-12-04T01:01:58Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:01:59Z",
+        "conclusion": "success",
+        "name": "حاجز طبقة النقل (D-1) — لا مسار على السلك بلا إعلان، ولا سلطة في النقل",
+        "number": 58,
+        "started_at": "2026-12-04T01:01:58Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:01:59Z",
+        "conclusion": "success",
+        "name": "حاجز مُوائم الاستدلال (D-11) — لا سلطة في المُوائم، ولا ناتج بلا عقد، ولا شبكة بلا إعلان",
+        "number": 59,
+        "started_at": "2026-12-04T01:01:59Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:01:59Z",
+        "conclusion": "success",
+        "name": "حاجز الديوان الملكي (M9.03) — لا أمر بلا إعلان وتوقيع وقيد دائم قبل أثره",
+        "number": 60,
+        "started_at": "2026-12-04T01:01:59Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:02:00Z",
+        "conclusion": "success",
+        "name": "حاجز مصادقة الملك (M9.04) — لا أمر سيادي بجلسة بلا عامل ثانٍ",
+        "number": 61,
+        "started_at": "2026-12-04T01:01:59Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:02:00Z",
+        "conclusion": "success",
+        "name": "حاجز مركز العمليات (M9.05) — لا لوحة بلا مصدر معلَن ولا حادثة بلا مهلة مقيسة",
+        "number": 62,
+        "started_at": "2026-12-04T01:02:00Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:02:00Z",
+        "conclusion": "success",
+        "name": "حاجز غرفة الأزمات (M9.06) — لا خطوة أزمة خارج ترتيبها ولا أمر سيادي خارج الديوان",
+        "number": 63,
+        "started_at": "2026-12-04T01:02:00Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:02:00Z",
+        "conclusion": "success",
+        "name": "حاجز عارض سجل التدقيق (M9.07) — لا مشهد بلا حكم سلامة ولا قراءة بلا قيد",
+        "number": 64,
+        "started_at": "2026-12-04T01:02:00Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:02:01Z",
+        "conclusion": "success",
+        "name": "حاجز القياس الموحّد (M10.01) — لا إشارة بلا اسم معلَن ولا نداء بلا معرّف ارتباط واحد",
+        "number": 65,
+        "started_at": "2026-12-04T01:02:00Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:02:01Z",
+        "conclusion": "success",
+        "name": "حاجز مستويات الخدمة (M10.02) — لا مقياس بلا هدف يُقاس عليه ولا هدف مكتوب في الكود",
+        "number": 66,
+        "started_at": "2026-12-04T01:02:01Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:02:01Z",
+        "conclusion": "success",
+        "name": "حاجز مسار الاستجابة للحوادث (M10.03) — لا هدف بلا قاعدة تنبيه ولا لحظة بلا مستجيب ولا حادثة تُغلَق بلا مراجعة",
+        "number": 67,
+        "started_at": "2026-12-04T01:02:01Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:02:02Z",
+        "conclusion": "success",
+        "name": "حاجز تتبّع التكلفة والسعة (M10.04) — لا عمل بلا ثمن معلَن ولا ثمن بلا صاحب ولا صاحب بلا سقف يُقاس عليه",
+        "number": 68,
+        "started_at": "2026-12-04T01:02:01Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:02:02Z",
+        "conclusion": "success",
+        "name": "حاجز عقد البيئة والإقامة بأمر واحد (M10.05) — لا بيئة بلا عقد معلَن ولا إقامة بأكثر من أمر ولا صلاح بلا حكم يُقاس",
+        "number": 69,
+        "started_at": "2026-12-04T01:02:02Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:02:02Z",
+        "conclusion": "success",
+        "name": "حاجز عقد النشر القابل للتراجع (M10.06) — لا موجة نشر بلا بوابة من عهد مقيس ولا تراجع ينتظر إذناً",
+        "number": 70,
+        "started_at": "2026-12-04T01:02:02Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:02:03Z",
+        "conclusion": "success",
+        "name": "حاجز عقد الأقاليم وتجاوز الفشل (M10.07) — لا كاتب ثانٍ ولا تنصيب ينتظر إذناً ولا أثر يُقال بعبارة بدل رقم",
+        "number": 71,
+        "started_at": "2026-12-04T01:02:02Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:02:03Z",
+        "conclusion": "success",
+        "name": "حاجز عقد تجارب التعافي الدوريّة (M10.08) — لا زمن تعافٍ يُقال بعبارة بدل رقم ولا استعادة فوق حالة باقية ولا نجاح من غياب خطأ",
+        "number": 72,
+        "started_at": "2026-12-04T01:02:03Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:02:03Z",
+        "conclusion": "success",
+        "name": "حاجز عقد اختبارات الفوضى (M10.09) — لا عطب يُحاكى بعلَم ولا فرضيّة بلا قياس ولا انحراف يُقيَّد بلا إصلاح لسببه",
+        "number": 73,
+        "started_at": "2026-12-04T01:02:03Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:02:04Z",
+        "conclusion": "success",
+        "name": "حاجز عقد تمرين الطوارئ الكامل (M11.07) — لا سلسلة طوارئ تنقصها حلقة ولا مرحلة بلا زمن مكتوب ولا خطوة يدويّة غير موثّقة",
+        "number": 74,
+        "started_at": "2026-12-04T01:02:03Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:02:04Z",
+        "conclusion": "success",
+        "name": "حاجز خطّ أساس التخطّي (R5-A-06 · OPS-1) — لا عددَ تخطٍّ مكتوباً بيدٍ ولا أثرَ متقادِماً عن نطاقِ شجرتِه ولا أساساً تحرَّكَ",
+        "number": 75,
+        "started_at": "2026-12-04T01:02:04Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:02:10Z",
+        "conclusion": "success",
+        "name": "حاجز تقرير الجاهزية بتأجيلات صريحة (M11.08) — لا بند بلا دليل ولا تأجيل معلَن ولا تقرير منزاح ولا اعتماد يُنتحَل",
+        "number": 76,
+        "started_at": "2026-12-04T01:02:04Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:02:10Z",
+        "conclusion": "success",
+        "name": "حاجز الجدولة (D-4) — لا عملَ مجدوَلَ بلا مُنفِّذٍ ولا فعلٍ سياديٍّ يُطلَقُ بلا أمرٍ ولا قفلَ شقٍّ في الكودِ وحدَه",
+        "number": 77,
+        "started_at": "2026-12-04T01:02:10Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:02:10Z",
+        "conclusion": "success",
+        "name": "حاجز حزمة القرار الملكي (تجهيز M11.09) — لا قرار يُكتَب نيابةً عن المالك ولا خطوة تُغلَق بتجهيز حزمة",
+        "number": 78,
+        "started_at": "2026-12-04T01:02:10Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:02:10Z",
+        "conclusion": "success",
+        "name": "حاجز المشهد المُعمَّم (D-10) — لا قارئَ يَتجاوزُ المشهدَ، بحاجزٍ يَرفضُه",
+        "number": 79,
+        "started_at": "2026-12-04T01:02:10Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:02:11Z",
+        "conclusion": "success",
+        "name": "حاجز الوقت المُبرهَن (D-7) — لا وقتَ سياديَّ من ساعةِ الجهازِ ولا نِصابَ من مصدرٍ واحدٍ ولا رمزَ رفضٍ مُعلَنٍ لا يُرفَعُ",
+        "number": 80,
+        "started_at": "2026-12-04T01:02:10Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:02:11Z",
+        "conclusion": "success",
+        "name": "توليد قائمة مكوّنات البرمجيات (M11.02) — لا تُصرَّح السلسلة بلا بيان",
+        "number": 81,
+        "started_at": "2026-12-04T01:02:11Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:02:12Z",
+        "conclusion": "success",
+        "name": "فحص الثغرات في التبعيات (M11.02) — لا ثغرة حرجة تمرّ بلا إسناد",
+        "number": 82,
+        "started_at": "2026-12-04T01:02:11Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:02:12Z",
+        "conclusion": "success",
+        "name": "حاجز سلسلة التوريد (M11.02) — لا تبعية بلا تثبيت ولا قائمة مكوّنات بلا توليد ولا ثغرة حرجة بلا إغلاق",
+        "number": 83,
+        "started_at": "2026-12-04T01:02:12Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:02:13Z",
+        "conclusion": "success",
+        "name": "حاجز القوالب — لا ملفات فارغة تعود إلى الشجرة",
+        "number": 84,
+        "started_at": "2026-12-04T01:02:12Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:02:13Z",
+        "conclusion": "success",
+        "name": "حاجز عدد الملفات — البوابة G1",
+        "number": 85,
+        "started_at": "2026-12-04T01:02:13Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:02:13Z",
+        "conclusion": "success",
+        "name": "حاجز التقدّم (WL-063) — لا نسبة تُقدَّر تقديراً ولا عدّاد ينحرف يدوّاً",
+        "number": 86,
+        "started_at": "2026-12-04T01:02:13Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:02:14Z",
+        "conclusion": "success",
+        "name": "حاجز عدّادات الوثائق (WL-196) — لا رقم يُكتَب يدوّاً ينحرف عن مصدره",
+        "number": 87,
+        "started_at": "2026-12-04T01:02:13Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:02:14Z",
+        "conclusion": "success",
+        "name": "Post تهيئة Node.js من .nvmrc",
+        "number": 172,
+        "started_at": "2026-12-04T01:02:14Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:02:14Z",
+        "conclusion": "success",
+        "name": "Post جلب المستودع",
+        "number": 173,
+        "started_at": "2026-12-04T01:02:14Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:02:15Z",
+        "conclusion": "success",
+        "name": "Stop containers",
+        "number": 174,
+        "started_at": "2026-12-04T01:02:14Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": null,
+        "conclusion": null,
+        "name": "Complete job",
+        "number": 175,
+        "started_at": "2026-12-04T01:02:15Z",
+        "status": "in_progress"
+      }
+    ]
+  },
+  {
+    "completed_at": "2026-12-04T01:20:57Z",
+    "conclusion": "failure",
+    "id": 144736762007,
+    "name": "تقرير البوابتين G0 و G1",
+    "runner_name": "GitHub Actions 1000004763",
+    "started_at": "2026-12-04T01:20:14Z",
+    "status": "completed",
+    "steps": [
+      {
+        "completed_at": "2026-12-04T01:20:15Z",
+        "conclusion": "success",
+        "name": "Set up job",
+        "number": 1,
+        "started_at": "2026-12-04T01:20:15Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:20:15Z",
+        "conclusion": "failure",
+        "name": "خلاصة النتيجة",
+        "number": 2,
+        "started_at": "2026-12-04T01:20:15Z",
+        "status": "completed"
+      },
+      {
+        "completed_at": "2026-12-04T01:20:15Z",
+        "conclusion": "success",
+        "name": "Complete job",
+        "number": 3,
+        "started_at": "2026-12-04T01:20:15Z",
+        "status": "completed"
+      }
+    ]
+  }
+]

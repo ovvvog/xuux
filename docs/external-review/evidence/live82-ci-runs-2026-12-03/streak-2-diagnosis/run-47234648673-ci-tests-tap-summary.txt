@@ -1,0 +1,17 @@
+ملخّصُ القطعةِ الأثريّة ci-tests-tap للتشغيل 47234648673 (‏ملغى بسقفِ 60 د)، منسوخٌ من ci-tests-summary.txt بأرقامِه كما هي وبلا بادئةِ «# »:
+
+الاستدعاء الأول: test:suite
+  tests 4066
+  pass 3867
+  fail 0
+  cancelled 0
+  skipped 199
+  duration_ms 2272753.889395
+
+الاستدعاء الثاني: test:backup-restore
+  tests 26
+  pass 26
+  fail 0
+  cancelled 0
+  skipped 0
+  duration_ms 68627.521093
