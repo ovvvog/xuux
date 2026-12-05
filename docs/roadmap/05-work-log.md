@@ -10,7 +10,7 @@
   4. **`src/inference/adapters/contract.mjs`:** رمزانِ جديدان `EGRESS_GATE_REQUIRED`/`EGRESS_REFUSED`. **`src/inference/providers.mjs`:** `createDeclaredHttpsAdapter`/`declaredHttpsExecutor` يأخذانِ `egress` بدلَ `requestFn`.
   5. **الاختبارات:** `tests/inference/https-egress.test.mjs` (‏جديد، 5/5): بلا بوابةٍ أو بشبيهٍ بها يُرفَضُ في الإنتاجِ وخارجَه؛ النداءُ يمرُّ بالبوابةِ ويُسجَّلُ `egress.sent` بلا المفتاح؛ وجهةٌ غيرُ مسجَّلةٍ ⇒ `EGRESS_DESTINATION_UNKNOWN`، ووجهةٌ غيرُ مأذونةٍ أو فاعلٌ غيرُ مأذونٍ ⇒ `EGRESS_NOT_AUTHORIZED`، ومخالفةُ العنوانِ ⇒ `EGRESS_HTTPS_DESTINATION_MISMATCH`، والخادمُ لا يتلقّى نداءً واحداً؛ ورفضُ الناقلِ لغيرِ `https` ولـCR/LF؛ وفحصٌ بنيويٌّ لإغلاقِ استيراداتِ `src/inference`. و`https-adapter.test.mjs` و`providers.test.mjs` صارا يمرّانِ ببوابةٍ حقيقيّة. والمِسنَدُ `tests/helpers/inference-egress.mjs` يُسجِّلُ وجهةَ اختبارٍ (‏`adapter:provider-test`) في **نسخةٍ مؤقّتةٍ** من حزمةِ السياسات — `config/policies.yaml` لم يتغيّر.
   6. **الحاجز `scripts/guard-inference.mjs`:** `I6` يشترطُ `egress.gate.send(` و`instanceof EgressGate` ويمنعُ `node:https`/`requestFn` في المُوائم، ويُشغِّلُه بلا بوابةٍ (‏إنتاجاً وخارجَه) فيقيسُ `EGRESS_GATE_REQUIRED`؛ و`I13` جديدٌ يمشي إغلاقَ استيراداتِ `src/inference` (‏18 وحدة) ويرسبُ على وحدةِ شبكةٍ أو `fetch(` أو استيرادِ الناقل. **طفراتٌ مقيسة:** `import 'node:https'` في `providers.mjs` ⇒ 1؛ `fetch(` فيه ⇒ 1؛ نزعُ `egress.gate.send(` ⇒ 1؛ `instanceof Object` بدلَ `EgressGate` ⇒ 1؛ الاستعادةُ ⇒ 0.
-  7. **الوثائق:** `docs/INFERENCE.md` §4-هـ؛ وفجواتُ `WL-682`–`WL-685` (‏محجوزةٌ لطلباتِ وكلاءَ آخرين في الدفعةِ نفسِها غيرِ مدموجة) مُعلَنةٌ في `config/work-log-ids.yaml` و`docs/audit/work-log-id-map.md` (‏سابقةُ `WL-529`)؛ وعدّادُ ملفّاتِ الاختبارِ في `docs/ROOT_OF_TRUST.md` ‏312 ⇒ 313؛ وأُعيدَ توليدُ `docs/READINESS_REPORT.md` و`docs/HANDOFF.md`؛ وصفّا `egress`/`inference` في `config/unmounted-libraries.yaml` (‏نُزِعَ «لا يمرُّ بها اليومَ»، والوحدتانِ باقيتانِ غيرَ مركَّبتَين)؛ وصفّا `LIVE-81` في §4.6 و§8.
+  7. **الوثائق:** `docs/INFERENCE.md` §4-هـ؛ وفجواتُ `WL-682`–`WL-685` (‏محجوزةٌ لطلباتِ وكلاءَ آخرين في الدفعةِ نفسِها غيرِ مدموجة) مُعلَنةٌ في `config/work-log-ids.yaml` و`docs/audit/work-log-id-map.md` (‏سابقةُ `WL-529`)؛ وعدّادُ ملفّاتِ الاختبارِ في `docs/ROOT_OF_TRUST.md` ‏312 ⇒ 313؛ وأُعيدَ توليدُ `docs/READINESS_REPORT.md` و`docs/HANDOFF.md` و`docs/roadmap/UNIFIED_DEBT_REGISTER.md`؛ وصفّا `egress`/`inference` في `config/unmounted-libraries.yaml` (‏نُزِعَ «لا يمرُّ بها اليومَ»، والوحدتانِ باقيتانِ غيرَ مركَّبتَين)؛ وصفّا `LIVE-81` في §4.6 و§8.
 - **الدليل:** `node --test tests/inference/*.test.mjs tests/egress/*.test.mjs tests/notifications` ⇒ 133 اختباراً: 131 ناجحاً · 0 فاشلاً · 2 متروكانِ (‏اختبارا الإرسالِ الحيِّ للإشعاراتِ، سابقانِ لهذا العمل)؛ `tests/tooling/unmounted-libraries.test.mjs` ‏6/6؛ `tests/sim/tpm-ceremony-guard.test.mjs` ‏4/4؛ `npm run guard:inference` ⇒ 0؛ `npm run typecheck` و`eslint` و`prettier` على الملفّاتِ المعدَّلة ⇒ 0.
 - **ما لم يتمَّ ولماذا:**
   - لا مزوِّدَ حقيقيَّ ولا مفتاحَ ولا وجهةَ في `config/policies.yaml` — مدخلاتُ المالكِ م1/م2/م7 في `WL-673`.
@@ -29,6 +29,7 @@
   - `docs/audit/work-log-id-map.md`
   - `docs/roadmap/05-work-log.md`
   - `docs/roadmap/06-debt-register.md`
+  - `docs/roadmap/UNIFIED_DEBT_REGISTER.md`
   - `PROJECT_STATUS.md`
   - `scripts/guard-inference.mjs`
   - `src/egress/egress-gate.mjs`
