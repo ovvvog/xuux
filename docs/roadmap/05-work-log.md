@@ -1,3 +1,30 @@
+### [2026-12-05] — WL-683 — **`DOC-20` منفَّذٌ بقرارِ المالك م8: الحقلانِ `stage` و`completion.gate` في `version.json` إحالةٌ إلى `docs/CURRENT_STATE.md` و`guard:progress` لا لقطةٌ منسوخة؛ و`completion.last_entry` باقٍ `WL-092` بقيدٍ هندسيٍّ مقيس. البصمةُ قبلُ مطابقةٌ للقرار. لا دينَ أُغلِقَ قبلَ الدمج. `RISK-0054 = NO-GO`**
+
+- **المنفِّذ:** Perplexity Computer (‏Claude Opus 5.5، الوكيلُ الجذر) بقرارِ المالكِ م8 في «التوجيه السيادي الشامل» (‏2026-12-05: «اعتماد تعديل version.json فقط»).
+- **المسار والخطوة:** الفرعُ `wl-683-version-json-references` من رأسِ التكامل `c01eee32`. `main` و`#545` لم يُمسّا؛ لا نشرَ ولا هجرة؛ لا كودَ تشغيليّ.
+- **الحالة بعد العمل:** 🟨 منفَّذٌ مختبَرٌ على فرعٍ غيرِ مدموج؛ `DOC-20` يُغلَقُ عندَ الدمجِ بـCI أخضر لا قبله.
+- **ما تمَّ فعلاً:**
+  1. **قياسُ البصمةِ قبلَ التعديل:** `version.json` blob `35075925027cab26315e80a1297f0d1a035cd0e2` وsha256 `5bcc7da10ce01689f23fa77c068d359e34e73d4cc693ec030b9d46844176d159` — مطابقانِ حرفاً لما في القرار. وبعدَه blob `08972c1c144ea021e8e2864369e07fdec945ad3d`.
+  2. **`stage` و`completion.gate`:** صارا نصَّ إحالةٍ إلى `docs/CURRENT_STATE.md` و`npm run guard:progress` و`npm run guard:doc-counts` و`docs/roadmap/03-roadmap-to-100.md`، بلا أرقامٍ حيّةٍ منسوخة. ولم يُمَسَّ `version` ولا `percent` ولا `basis` ولا `versioning` ولا `rule`.
+  3. **`completion.last_entry` باقٍ `WL-092` — قيدٌ هندسيٌّ لا اختيار:** `guard:progress` (‏R3) يشترطُ أن يكونَ معرِّفاً له صفٌّ في §2.9.1 من `docs/roadmap/02-baseline-audit.md`، و`WL-092` هو آخرُ مُدخلةٍ غيّرتِ العدّاد، فهو إحالةٌ إلى `guard:progress` بمعناه. وجعلُه نصّاً حرّاً يُسقِطُ الحاجز، وتعديلُ الحاجزِ خارجَ م8 («version.json فقط»).
+  4. **إذنُ الحارس:** `WL683_OWNER_AUTHORIZED` في `tests/sim/tpm-ceremony-guard.test.mjs` مربوطٌ بالبصمة `08972c1c` وحدَها، في رأسِ السلسلة. والطفرةُ (‏حرفٌ واحدٌ في `stage`) أسقطَتِ الحارسَ مسمّياً `version.json` (‏3/4)، والاستعادةُ أعادَته 4/4.
+  5. **فجوةُ `WL-682`:** محجوزٌ لـ#693 غيرِ المدموج (‏سابقةُ `WL-529`)، مُعلَنٌ في `config/work-log-ids.yaml` و`docs/audit/work-log-id-map.md`، ويُحذَفُ عندَ دمجِه.
+- **ما لم يتم ولماذا:** `DOC-20` لم يُعلَّمْ مُغلَقاً — الإغلاقُ بعدَ الدمجِ وCI. ولا تعديلَ على `guard:progress` (‏خارجَ م8).
+- **الديون:** `DOC-20` ملاحظةٌ مؤرَّخةٌ في صفِّه بلا علامةِ إغلاق. المصفوفة 68: D=49 · C=15 · B=2 · E=2 · A=0 · F=0. `RISK-0054 = NO-GO`.
+- **الدليل:** `git hash-object version.json` و`sha256sum version.json` قبلُ وبعد؛ `npm run guard:progress` و`guard:version` = 0؛ `node --test tests/sim/tpm-ceremony-guard.test.mjs` 4/4 والطفرةُ 3/4.
+- **الـ commit:** على الفرع `wl-683-version-json-references`.
+- **الأثر:** يزولُ مصدرُ انحرافٍ يدويّ: لا يعودُ `version.json` يحملُ وصفاً للحالِ يتقادم.
+- **غيرُ متأثِّرٍ:** `docs/CURRENT_STATE.md` — لا سلوكَ تغيّر.
+- **الملفات المتأثرة:**
+  - `version.json`
+  - `tests/sim/tpm-ceremony-guard.test.mjs`
+  - `config/work-log-ids.yaml`
+  - `docs/audit/work-log-id-map.md`
+  - `docs/roadmap/06-debt-register.md`
+  - `docs/roadmap/05-work-log.md`
+  - `PROJECT_STATUS.md`
+  - `docs/HANDOFF.md`
+
 ### [2026-12-05] — WL-681 — **حزمةُ قرارِ المالكِ والمراجعِ الموحَّدة (‏`XUUX — OWNER & REVIEWER DECISION PACKAGE`): 8 مشكلاتٍ جذريّة، و17 ديناً غيرَ `D` و6 فجوات، و10 قراراتٍ للمالكِ وقرارٌ للمراجعِ و3 مشتركة، وبصماتُ الحزمِ المحميّةِ مقيسةٌ على `28615b5b`؛ لا تغييرَ محميّاً ولا إذن. `RISK-0054 = NO-GO`**
 
 - **المنفِّذ:** Perplexity Computer (‏Claude Opus 5.5) بتوجيهِ المالكِ في 2026-12-05 14:15 +03 («الوكيل يقدم التحليل والخيارات والتوصية، أما القرار النهائي فيعود إلى المالك والمراجع»).

@@ -409,6 +409,14 @@ test('static: حارسُ نطاقِ الإقلاعِ الإنتاجيِّ (WL-41
     'src/production/entrypoint.mjs': 'aa50a575ed1d8a7f13234a25a74a27a5d9b2637f',
     'src/root-of-trust/production-runtime.mts': '67aa6a5b118958f97d2fb1ffdda5d934509ef70d',
   }));
+  // قرارُ المالكِ م8 (‏2026-12-05، «التوجيه السيادي الشامل»: «اعتماد تعديل version.json فقط») — مدخلةُ `WL-683`:
+  // استثناءٌ مسمّى مؤرَّخٌ **بملفٍّ واحد** هو `version.json`، يجعلُ الحقلين `stage` و`completion.gate` إحالةً إلى
+  // `docs/CURRENT_STATE.md` و`guard:progress` لا لقطةً منسوخة (‏`35075925` ⇒ `08972c1c`). و`completion.last_entry`
+  // باقٍ `WL-092` لأنّ `guard:progress` (‏R3) يشترطُ له صفّاً في §2.9.1. **ولا يُضعِفُ شيئاً آخر**، و**مربوطٌ بالبصمةِ
+  // المعتمدةِ لا بالمسارِ وحدَه:** أيُّ تعديلٍ لاحقٍ — ولو حرفاً — يُعيدُ الملفَّ محميّاً.
+  const WL683_OWNER_AUTHORIZED = new Map(Object.entries({
+    'version.json': '08972c1c144ea021e8e2864369e07fdec945ad3d',
+  }));
   const currentBlob = (f) => spawnSync('git', ['hash-object', '--', f], { cwd: root, encoding: 'utf8' }).stdout.trim();
   const PROTECTED_DIRS = ['src/production/', 'src/root-of-trust/'];
   const isProtected = (f) => NAMED_PROTECTED.includes(f) || PROTECTED_DIRS.some((d) => f.startsWith(d)) || closure.has(f);
@@ -449,11 +457,12 @@ test('static: حارسُ نطاقِ الإقلاعِ الإنتاجيِّ (WL-41
     assert.equal(after, before, `مدخلةُ ${CONTRACT_ENTRY} في ${CONTRACT_PATH} عُدِّلَتْ في هذه الدفعةِ — هذا خارجَ نطاقِ الدفعةِ (يجوزُ تحديثُ غيرِها من المدخلاتِ)`);
   }
 
-  // القبولُ بالبصمةِ من **أحدثِ إذنٍ مسمّى لكلِّ مسارٍ** (WL-665 ثمّ WL-663 ثمّ WL-534 ثمّ WL-516 ثمّ WL-515 ثمّ WL-493 ثمّ WL-492 ثمّ WL-491 ثمّ WL-488 ثمّ WL-478 ثمّ WL-465 ثمّ WL-461 ثمّ WL-434): الإذنُ
+  // القبولُ بالبصمةِ من **أحدثِ إذنٍ مسمّى لكلِّ مسارٍ** (WL-683 ثمّ WL-665 ثمّ WL-663 ثمّ WL-534 ثمّ WL-516 ثمّ WL-515 ثمّ WL-493 ثمّ WL-492 ثمّ WL-491 ثمّ WL-488 ثمّ WL-478 ثمّ WL-465 ثمّ WL-461 ثمّ WL-434): الإذنُ
   // اللاحقُ يُثبّتُ بصمةً جديدةً فيُلغي حُكمَ البصمةِ الأقدمِ على المسارِ نفسِهِ (إرجاعُ الملفِ
   // إلى بصمةٍ سابقةٍ رفضٌ لا قبولٌ)، والملفاتُ التي لأحدها وحدَه إذنٌ تبقى على بصمتِه.
   const ownerAuthorizedBlob = (f) => {
     const expected =
+      WL683_OWNER_AUTHORIZED.get(f) ??
       WL665_OWNER_AUTHORIZED.get(f) ??
       WL663_OWNER_AUTHORIZED.get(f) ??
       WL534_OWNER_AUTHORIZED.get(f) ??
