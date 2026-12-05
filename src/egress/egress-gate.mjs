@@ -171,7 +171,7 @@ function snapshotOutgoing(payload, envelope) {
       }
       copy.headers = Object.freeze(h);
     } else if (key === 'signal') {
-      if (!(read.value instanceof AbortSignal))
+      if (!(read.value instanceof globalThis.AbortSignal))
         return { ok: false, reason: 'إشارةُ الظرفِ ليست AbortSignal.' };
       copy.signal = read.value;
     } else if (key === 'maxResponseBytes') {
