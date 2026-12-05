@@ -22,6 +22,7 @@
 - **الـcommit:** على الفرع `wl-686-inference-egress`.
 - **الأثر على المسارات الأخرى:** `notifications` غيرُ متأثِّرةٍ (‏`envelope` اختياريٌّ في البوابة، واختباراتُها خضراء). من يُركِّبُ الاستدلالَ لاحقاً يحقنُ بوابةً بناقلِ `createHttpsEgressTransport` ووجهةً مسجَّلةً مأذونة. `docs/CURRENT_STATE.md` غيرُ متأثِّرٍ — لا سلوكَ إنتاجيٌّ مُشغَّلٌ تغيّر.
 - **الملفات المتأثرة:**
+  - `tests/tooling/guard-doc-counts.test.mjs` — العددُ المثبَّتُ لصفوفِ §8 من 68 إلى 71 وC من 15 إلى 18 بدخولِ `EGRESS-R5`/`R8`/`R9` (‏سابقةُ `WL-680`)؛ لا تأكيدَ حُذِفَ ولا خُفِّف.
   - `config/unmounted-libraries.yaml`
   - `config/work-log-ids.yaml`
   - `docs/HANDOFF.md`
