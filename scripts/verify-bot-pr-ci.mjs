@@ -28,7 +28,7 @@
 
 import { pathToFileURL } from 'node:url';
 
-/** السياقُ المطلوبُ في حمايةِ `main` — اسمُ وظيفةِ `validate` في `ci.yml`. */
+/** السياقُ المطلوبُ في حمايةِ `main` — اسمُ وظيفةِ الحكمِ `quality-gate` في `ci.yml` (‏كانَ اسمَ `validate` قبلَ `WL-685`). */
 export const REQUIRED_CONTEXT = 'فحص الجودة الكامل';
 
 /** أصلُ واجهةِ GitHub — يُضبَطُ في Actions بـ`GITHUB_API_URL`. */

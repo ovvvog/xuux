@@ -1456,7 +1456,12 @@ test('ب٧ — مسارُ النشرِ يُقِرُّ تشغيلةَ `pull_reque
   // و`ci.yml` يَجري على `pull_request` إلى `main`، ووظيفتُهُ المطلوبةُ باسمِها.
   const ci = workflowDoc('ci.yml');
   assert.ok(ci.on && 'pull_request' in ci.on, 'ci.yml يَجري على pull_request.');
-  assert.equal(ci.jobs?.validate?.name, 'فحص الجودة الكامل');
+  // WL-685: الاسمُ المطلوبُ صارَ اسمَ وظيفةِ الحكمِ `quality-gate` (‏تحتاجُ `validate` و`tpm-sim` معاً)، ووحدَها تحملُه.
+  assert.equal(ci.jobs?.['quality-gate']?.name, 'فحص الجودة الكامل');
+  assert.deepEqual(
+    Object.values(ci.jobs ?? {}).filter((j) => j?.name === 'فحص الجودة الكامل').length,
+    1,
+  );
 });
 
 test('ب٨ — النشرُ لا يَخضرُّ حتّى يقعَ حكمُ CI الآليُّ على رأسِ طلبِه (OPS-1/BOT-PR-CI · WL-315 · WL-318)', () => {
