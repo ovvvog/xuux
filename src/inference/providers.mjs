@@ -256,10 +256,10 @@ export function declaredProvider({ id, dir, document }) {
  * يبني مُوائمَ مزوّدٍ **من إعلانِه في الوثيقةِ** عبرَ `createHttpsAdapter` وحدَه؛
  * فلا عنوانَ في شفرةِ المُنادي ولا اسمَ متغيّرِ مفتاحٍ فيها.
  *
- * @param {{ id: string, dir?: string, document?: InferenceProvidersDocument, env?: NodeJS.ProcessEnv, requestFn?: import('./adapters/https.mjs').HttpsAdapterOptions['requestFn'] }} options
+ * @param {{ id: string, dir?: string, document?: InferenceProvidersDocument, env?: NodeJS.ProcessEnv, egress: import('./adapters/https.mjs').HttpsAdapterEgress }} options
  * @returns {ReturnType<typeof createHttpsAdapter>}
  */
-export function createDeclaredHttpsAdapter({ id, dir, document, env, requestFn }) {
+export function createDeclaredHttpsAdapter({ id, dir, document, env, egress }) {
   const declaration = declaredProvider({
     id,
     ...(dir === undefined ? {} : { dir }),
@@ -286,7 +286,7 @@ export function createDeclaredHttpsAdapter({ id, dir, document, env, requestFn }
       ...(declaration.modelPath === undefined ? {} : { modelPath: declaration.modelPath }),
       ...(declaration.usagePaths === undefined ? {} : { usagePaths: declaration.usagePaths }),
       ...(env === undefined ? {} : { env }),
-      ...(requestFn === undefined ? {} : { requestFn }),
+      egress,
     }),
   );
 }
@@ -295,7 +295,7 @@ export function createDeclaredHttpsAdapter({ id, dir, document, env, requestFn }
  * مُنفِّذٌ جاهزٌ للبوابةِ من مزوّدٍ مُعلَنٍ: يمرُّ بـ`executorFor` فيُفحَصُ ناتجُه
  * بالعقدِ، فلا يَصِلُ إلى البوابةِ ناتجٌ بلا فحصٍ.
  *
- * @param {{ id: string, dir?: string, document?: InferenceProvidersDocument, env?: NodeJS.ProcessEnv, requestFn?: import('./adapters/https.mjs').HttpsAdapterOptions['requestFn'] }} options
+ * @param {{ id: string, dir?: string, document?: InferenceProvidersDocument, env?: NodeJS.ProcessEnv, egress: import('./adapters/https.mjs').HttpsAdapterEgress }} options
  * @returns {ReturnType<typeof executorFor>}
  */
 export function declaredHttpsExecutor(options) {

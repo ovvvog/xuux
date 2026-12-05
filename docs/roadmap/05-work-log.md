@@ -1,3 +1,47 @@
+### [2026-12-05] — WL-686 — **ف4 (‏`WL-673/T1`): مُوائمُ HTTPS للاستدلالِ لا يخرجُ إلا عبرَ `EgressGate.send` بوجهةٍ مسجَّلة، ولا يُبنى بلا بوابةٍ حقيقيّةٍ (‏`INFERENCE_ADAPTER_EGRESS_GATE_REQUIRED`)، والمِقبسُ في ناقلٍ واحدٍ خارجَ الاستدلال، والحاجزُ `I13` يرسبُ على أيِّ طريقٍ بديل؛ بلا مزوِّدٍ ولا مفتاحٍ ولا وجهةٍ حقيقيّة، و`LIVE-81` مفتوح**
+
+- **المنفِّذ:** Perplexity Computer (‏Claude Opus 5.5)، وكيلٌ منفِّذٌ مفوَّضٌ من المنسِّقِ على الحزمةِ `WL-686` (‏`WL-673/T1`، الفجوةُ ف4 في `WL-681`).
+- **المسار والخطوة:** G6/`M6.05` («كلُّ خروجٍ خارجيٍّ مُصرَّحٌ ومسجَّل»)؛ الفرعُ `wl-686-inference-egress` من رأسِ التكامل `c01eee32`. `main` و`#545` لم يُمسّا؛ لا نشرَ ولا هجرة؛ لا ملفَّ في النطاقِ المحميِّ لـ`WL-429` (‏`tests/sim/tpm-ceremony-guard.test.mjs` ‏4/4 على الشجرةِ العاملةِ بما فيها غيرُ المتعقَّب).
+- **الحالةُ بعدَ العمل:** 🟡 منفَّذٌ مختبَرٌ على فرعٍ غيرِ مدموج؛ ف4 يُعَدُّ محلولاً عندَ الدمجِ لا قبلَه. `LIVE-81` مفتوحٌ (‏الاستدلالُ والخروجُ غيرُ مركَّبَين). `RISK-0054 = NO-GO`.
+- **ما تمَّ فعلاً:**
+  1. **`src/inference/adapters/https.mjs`:** نُزِعَ `node:https` و`requestFn` و`secureClientOptions` منه. يشترطُ `options.egress = { gate, actor, destination?, classification?, resourceId? }` و`gate instanceof EgressGate` في كلِّ وضعٍ (‏الإنتاجُ بـ`XUUX_STATE_ENV=production` وخارجُه)، وإلّا `INFERENCE_ADAPTER_EGRESS_GATE_REQUIRED` عندَ البناء؛ وفاعلٌ بلا `id` ⇒ `INFERENCE_ADAPTER_DECLARATION_INVALID`. كلُّ نداءٍ `egress.gate.send(...)` بقناةِ `inference`، والترويساتُ (‏ومنها المفتاحُ) في مُغلَّفٍ لا يُسجَّل. رفضُ البوابةِ ⇒ `INFERENCE_ADAPTER_EGRESS_REFUSED` ومعه `detail.egressCode`، وفشلُ النقلِ ⇒ `INFERENCE_ADAPTER_TRANSPORT_FAILED`، والمفتاحُ محجوبٌ من كلِّ رسالة.
+  2. **`src/egress/https-transport.mjs` (‏جديد):** `createHttpsEgressTransport` — الموضعُ الوحيدُ الذي يفتحُ مِقبساً لهذا المسار؛ يتّصلُ بـ`destination.uri` المسجَّلِ وحدَه، ويرفضُ `EGRESS_HTTPS_DESTINATION_MISMATCH` و`EGRESS_HTTPS_INSECURE` و`EGRESS_HTTPS_ENVELOPE_INVALID` (‏CR/LF)، والتعميةُ من `secureClientOptions`، ولجسمِ الردِّ سقفٌ (‏`EGRESS_HTTPS_MAX_RESPONSE_BYTES`). يُحقَنُ في البوابةِ عندَ التركيب.
+  3. **`src/egress/egress-gate.mjs`:** `envelope` اختياريٌّ يُمرَّرُ إلى الناقلِ ولا يُسجَّل، وحجمُ ترويساتِه يدخلُ في `bytes` المقيس (‏`envelopeSizeOf`) فلا يُهرَّبُ حجمٌ في الترويسات. `src/egress/index.mjs` يُصدِّرُ الناقل.
+  4. **`src/inference/adapters/contract.mjs`:** رمزانِ جديدان `EGRESS_GATE_REQUIRED`/`EGRESS_REFUSED`. **`src/inference/providers.mjs`:** `createDeclaredHttpsAdapter`/`declaredHttpsExecutor` يأخذانِ `egress` بدلَ `requestFn`.
+  5. **الاختبارات:** `tests/inference/https-egress.test.mjs` (‏جديد، 5/5): بلا بوابةٍ أو بشبيهٍ بها يُرفَضُ في الإنتاجِ وخارجَه؛ النداءُ يمرُّ بالبوابةِ ويُسجَّلُ `egress.sent` بلا المفتاح؛ وجهةٌ غيرُ مسجَّلةٍ ⇒ `EGRESS_DESTINATION_UNKNOWN`، ووجهةٌ غيرُ مأذونةٍ أو فاعلٌ غيرُ مأذونٍ ⇒ `EGRESS_NOT_AUTHORIZED`، ومخالفةُ العنوانِ ⇒ `EGRESS_HTTPS_DESTINATION_MISMATCH`، والخادمُ لا يتلقّى نداءً واحداً؛ ورفضُ الناقلِ لغيرِ `https` ولـCR/LF؛ وفحصٌ بنيويٌّ لإغلاقِ استيراداتِ `src/inference`. و`https-adapter.test.mjs` و`providers.test.mjs` صارا يمرّانِ ببوابةٍ حقيقيّة. والمِسنَدُ `tests/helpers/inference-egress.mjs` يُسجِّلُ وجهةَ اختبارٍ (‏`adapter:provider-test`) في **نسخةٍ مؤقّتةٍ** من حزمةِ السياسات — `config/policies.yaml` لم يتغيّر.
+  6. **الحاجز `scripts/guard-inference.mjs`:** `I6` يشترطُ `egress.gate.send(` و`instanceof EgressGate` ويمنعُ `node:https`/`requestFn` في المُوائم، ويُشغِّلُه بلا بوابةٍ (‏إنتاجاً وخارجَه) فيقيسُ `EGRESS_GATE_REQUIRED`؛ و`I13` جديدٌ يمشي إغلاقَ استيراداتِ `src/inference` (‏18 وحدة) ويرسبُ على وحدةِ شبكةٍ أو `fetch(` أو استيرادِ الناقل. **طفراتٌ مقيسة:** `import 'node:https'` في `providers.mjs` ⇒ 1؛ `fetch(` فيه ⇒ 1؛ نزعُ `egress.gate.send(` ⇒ 1؛ `instanceof Object` بدلَ `EgressGate` ⇒ 1؛ الاستعادةُ ⇒ 0.
+  7. **الوثائق:** `docs/INFERENCE.md` §4-هـ؛ وفجواتُ `WL-682`–`WL-685` (‏محجوزةٌ لطلباتِ وكلاءَ آخرين في الدفعةِ نفسِها غيرِ مدموجة) مُعلَنةٌ في `config/work-log-ids.yaml` و`docs/audit/work-log-id-map.md` (‏سابقةُ `WL-529`)؛ وعدّادُ ملفّاتِ الاختبارِ في `docs/ROOT_OF_TRUST.md` ‏312 ⇒ 313؛ وأُعيدَ توليدُ `docs/READINESS_REPORT.md` و`docs/HANDOFF.md`؛ وصفّا `egress`/`inference` في `config/unmounted-libraries.yaml` (‏نُزِعَ «لا يمرُّ بها اليومَ»، والوحدتانِ باقيتانِ غيرَ مركَّبتَين)؛ وصفّا `LIVE-81` في §4.6 و§8.
+- **الدليل:** `node --test tests/inference/*.test.mjs tests/egress/*.test.mjs tests/notifications` ⇒ 133 اختباراً: 131 ناجحاً · 0 فاشلاً · 2 متروكانِ (‏اختبارا الإرسالِ الحيِّ للإشعاراتِ، سابقانِ لهذا العمل)؛ `tests/tooling/unmounted-libraries.test.mjs` ‏6/6؛ `tests/sim/tpm-ceremony-guard.test.mjs` ‏4/4؛ `npm run guard:inference` ⇒ 0؛ `npm run typecheck` و`eslint` و`prettier` على الملفّاتِ المعدَّلة ⇒ 0.
+- **ما لم يتمَّ ولماذا:**
+  - لا مزوِّدَ حقيقيَّ ولا مفتاحَ ولا وجهةَ في `config/policies.yaml` — مدخلاتُ المالكِ م1/م2/م7 في `WL-673`.
+  - لا تركيبَ لـ`inference` ولا `egress` في مسارٍ يُشغَّل — لا مستهلِكَ مُشغَّلٌ (‏م3)، فـ`LIVE-81` مفتوح.
+  - ف4 لا يُعلَنُ مغلقاً قبلَ الدمجِ والمراجعة.
+- **الديون:** لا صفَّ أُغلِق. `LIVE-81` مفتوحٌ بملاحظةٍ مؤرَّخة. المصفوفة 68: D=49 · C=15 · B=2 · E=2 · A=0 · F=0. `RISK-0054 = NO-GO`.
+- **الـcommit:** على الفرع `wl-686-inference-egress`.
+- **الأثر على المسارات الأخرى:** `notifications` غيرُ متأثِّرةٍ (‏`envelope` اختياريٌّ في البوابة، واختباراتُها خضراء). من يُركِّبُ الاستدلالَ لاحقاً يحقنُ بوابةً بناقلِ `createHttpsEgressTransport` ووجهةً مسجَّلةً مأذونة. `docs/CURRENT_STATE.md` غيرُ متأثِّرٍ — لا سلوكَ إنتاجيٌّ مُشغَّلٌ تغيّر.
+- **الملفات المتأثرة:**
+  - `config/unmounted-libraries.yaml`
+  - `config/work-log-ids.yaml`
+  - `docs/HANDOFF.md`
+  - `docs/INFERENCE.md`
+  - `docs/READINESS_REPORT.md`
+  - `docs/ROOT_OF_TRUST.md`
+  - `docs/audit/work-log-id-map.md`
+  - `docs/roadmap/05-work-log.md`
+  - `docs/roadmap/06-debt-register.md`
+  - `PROJECT_STATUS.md`
+  - `scripts/guard-inference.mjs`
+  - `src/egress/egress-gate.mjs`
+  - `src/egress/https-transport.mjs`
+  - `src/egress/index.mjs`
+  - `src/inference/adapters/contract.mjs`
+  - `src/inference/adapters/https.mjs`
+  - `src/inference/providers.mjs`
+  - `tests/helpers/inference-egress.mjs`
+  - `tests/inference/https-adapter.test.mjs`
+  - `tests/inference/https-egress.test.mjs`
+  - `tests/inference/providers.test.mjs`
+
 ### [2026-12-05] — WL-681 — **حزمةُ قرارِ المالكِ والمراجعِ الموحَّدة (‏`XUUX — OWNER & REVIEWER DECISION PACKAGE`): 8 مشكلاتٍ جذريّة، و17 ديناً غيرَ `D` و6 فجوات، و10 قراراتٍ للمالكِ وقرارٌ للمراجعِ و3 مشتركة، وبصماتُ الحزمِ المحميّةِ مقيسةٌ على `28615b5b`؛ لا تغييرَ محميّاً ولا إذن. `RISK-0054 = NO-GO`**
 
 - **المنفِّذ:** Perplexity Computer (‏Claude Opus 5.5) بتوجيهِ المالكِ في 2026-12-05 14:15 +03 («الوكيل يقدم التحليل والخيارات والتوصية، أما القرار النهائي فيعود إلى المالك والمراجع»).

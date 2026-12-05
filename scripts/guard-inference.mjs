@@ -55,6 +55,13 @@
  *       الذاكرةِ وحدَها. والقياسُ في `tests/inference/budget-store.test.mjs`:
  *       رفضُ البناءِ بلا مخزنٍ أو دفترٍ، ودوامٌ عبرَ الإقلاعِ على ملفٍّ حقيقيٍّ،
  *       وملفٌّ معطوبٌ يُرفَضُ لا يُفترَضُ صفراً.
+ *   I13: **لا خروجَ من الاستدلالِ إلا عبرَ بوابةِ الخروج** (‏`WL-686`، `WL-673/T1`،
+ *       G6/`M6.05`). إغلاقُ استيراداتِ `src/inference` كلُّه بلا `node:http(s)`/`net`/
+ *       `tls`/`dgram`/`http2`/`undici` ولا `fetch(`، ولا يستوردُ ناقلَ الخروجِ
+ *       (‏`src/egress/https-transport.mjs`) — يُحقَنُ في البوابةِ ولا يُستورَد؛ ومُوائمُ
+ *       الشبكةِ ينادي `egress.gate.send(` ويقيسُ البوابةَ بـ`instanceof EgressGate`، و**بناؤه
+ *       بلا بوابةٍ يُرفَضُ مقيساً بتشغيلِه** في الإنتاجِ وخارجَه (‏`EGRESS_GATE_REQUIRED`).
+ *       والقياسُ في `tests/inference/https-egress.test.mjs`.
  *   I5: الاختبارُ موجودٌ ويقيسُ **الرفضَ** لا المرورَ فقط: ادّعاءَ السلطةِ،
  *       والاستهلاكَ الفاسدَ، والنموذجَ المُخالِفَ، وانقضاءَ المُهلةِ بإشارةٍ يراها
  *       المُنفِّذُ، وخصمَ الاستهلاكِ حتّى الرفضِ بتجاوزِ السقفِ.
@@ -73,6 +80,7 @@ import { fileURLToPath } from 'node:url';
 import YAML from 'yaml';
 
 import {
+  ADAPTER_ERRORS,
   assertAdapterDeclaration,
   FORBIDDEN_RESULT_FIELDS,
 } from '../src/inference/adapters/contract.mjs';
@@ -83,6 +91,7 @@ import {
   InferenceQuotaError,
   loadInferenceTokenQuota,
 } from '../src/inference/quota.mjs';
+import { EgressGate } from '../src/egress/egress-gate.mjs';
 import { createDeterministicAdapter } from '../src/inference/adapters/deterministic.mjs';
 import { createHttpsAdapter } from '../src/inference/adapters/https.mjs';
 import {
@@ -116,6 +125,25 @@ function readFile(relative) {
  */
 function codeOf(source) {
   return source.replace(/\/\*[\s\S]*?\*\//gu, '').replace(/(^|[^:])\/\/.*$/gmu, '$1');
+}
+
+/**
+ * بوابةُ خروجٍ حقيقيّةُ النوعِ **لا تُنادى** (‏`WL-686`): يُبنى بها المُوائمُ في هذا الحاجزِ
+ * لأنّ المُوائمَ لا يُبنى بغيرِها، وناقلُها يرفضُ فلا يخرجُ من حاجزٍ شيء.
+ * @param {string} id
+ * @param {string} uri
+ */
+function probeEgress(id, uri) {
+  const gate = new EgressGate({
+    enforcementPoint: /** @type {never} */ ({}),
+    log: { append: () => undefined },
+    destinations: [{ id, uri, purpose: 'حاجزٌ لا يُنادي' }],
+    env: {},
+    transport: async () => {
+      throw new Error('حاجزٌ لا يُنادي شبكةً');
+    },
+  });
+  return { gate, actor: { id: 'guard:inference', role: 'role:minister', state: 'active' } };
 }
 
 const ADAPTER_DIR = path.join('src', 'inference', 'adapters');
@@ -231,9 +259,10 @@ if (httpsCode === '') {
   );
 } else {
   for (const [needle, why] of /** @type {Array<[string, string]>} */ ([
+    ['egress.gate.send(', 'نداءُ المزوّدِ لا يمرُّ بـ`EgressGate.send` (‏`WL-686`، G6)'],
     [
-      'secureClientOptions',
-      'خياراتُ التعميةِ لا تُؤخَذُ من موضعِ التعميةِ الواحدِ، فيصيرُ للتحقُّقِ من الشهادةِ مقياسانِ',
+      'instanceof EgressGate',
+      'البوابةُ لا تُقاسُ بنوعِها، فكائنٌ مُحاكٍ بـ`send` يَعبُرُ (‏`WL-686`)',
     ],
     ['env[apiKeyEnv]', 'المفتاحُ لا يُقرأُ من البيئةِ بالاسمِ المُعلَنِ عندَ النداءِ'],
     ['HTTPS_ADAPTER_MAX_RESPONSE_BYTES', 'لا سقفَ لجسمِ الردِّ، وردٌّ بلا سقفٍ استنزافُ ذاكرةٍ'],
@@ -245,8 +274,22 @@ if (httpsCode === '') {
     ['rejectUnauthorized', 'ذكرُ `rejectUnauthorized` في المُوائمِ سبيلٌ إلى إسقاطِ التحقُّقِ فيه'],
     ['NODE_TLS_REJECT_UNAUTHORIZED', 'إسقاطُ التحقُّقِ من البيئةِ في يدِ المُوائمِ'],
     ["'http://", 'عنوانٌ بلا تعميةٍ مكتوبٌ في المُوائمِ'],
+    ['node:https', 'المُوائمُ يفتحُ مِقبساً بنفسِه دونَ بوابةِ الخروج (‏`WL-686`)'],
+    ['requestFn', 'دالّةُ نقلٍ في يدِ المُوائمِ مسارٌ بديلٌ عن البوابة (‏`WL-686`)'],
   ])) {
     if (httpsCode.includes(needle)) violations.push(`I6: ${why} (${needle}).`);
+  }
+  // وموضعُ التعميةِ الواحدُ صارَ في ناقلِ بوابةِ الخروج (‏`WL-686`)، فيُقاسُ هناك.
+  const transportCode = codeOf(readFile(path.join('src', 'egress', 'https-transport.mjs')));
+  if (!transportCode.includes('secureClientOptions')) {
+    violations.push(
+      'I6: ناقلُ الخروجِ لا يأخذُ خياراتِ التعميةِ من موضعِها الواحدِ (‏secureClientOptions) — أو غائبٌ.',
+    );
+  }
+  for (const needle of ['rejectUnauthorized', 'NODE_TLS_REJECT_UNAUTHORIZED']) {
+    if (transportCode.includes(needle)) {
+      violations.push(`I6: ناقلُ الخروجِ يذكرُ \`${needle}\` — سبيلٌ إلى إسقاطِ التحقُّق.`);
+    }
   }
   try {
     const built = createHttpsAdapter({
@@ -255,7 +298,34 @@ if (httpsCode === '') {
       endpoint: 'https://provider.invalid/v1/infer',
       apiKeyEnv: 'GUARD_PROBE_API_KEY',
       outputPath: ['output'],
+      egress: probeEgress('adapter:guard-probe', 'https://provider.invalid/v1/infer'),
     });
+    // `WL-686`: بلا بوابةٍ — والإنتاجُ منه — لا يُبنى المُوائمُ، مقيساً بتشغيلِه لا بنصِّه.
+    for (const env of [{ STATE_ENV: 'production' }, {}]) {
+      let refusedWithoutGate = false;
+      try {
+        createHttpsAdapter(
+          /** @type {import('../src/inference/adapters/https.mjs').HttpsAdapterOptions} */ (
+            /** @type {unknown} */ ({
+              id: 'adapter:guard-probe',
+              provider: 'حاجزٌ',
+              endpoint: 'https://provider.invalid/v1/infer',
+              apiKeyEnv: 'GUARD_PROBE_API_KEY',
+              outputPath: ['output'],
+              env,
+            })
+          ),
+        );
+      } catch (error) {
+        refusedWithoutGate =
+          /** @type {{ code?: string }} */ (error).code === ADAPTER_ERRORS.EGRESS_GATE_REQUIRED;
+      }
+      if (!refusedWithoutGate) {
+        violations.push(
+          `I13: مُوائمُ الشبكةِ بُنِيَ بلا بوابةِ خروجٍ (‏STATE_ENV=${env.STATE_ENV ?? 'غيرُ مُعلَن'}) — خروجٌ بلا تصريحٍ ولا سجلّ.`,
+        );
+      }
+    }
     if (built.declaration.network !== 'https-only' || built.declaration.transport !== 'https') {
       violations.push('I6: إعلانُ مُوائمِ الشبكةِ لا يُعلنُ `https`/`https-only`.');
     }
@@ -267,6 +337,7 @@ if (httpsCode === '') {
         endpoint: 'http://provider.invalid/v1/infer',
         apiKeyEnv: 'GUARD_PROBE_API_KEY',
         outputPath: ['output'],
+        egress: probeEgress('adapter:guard-probe', 'https://provider.invalid/v1/infer'),
       });
     } catch {
       refusedInsecure = true;
@@ -333,6 +404,7 @@ if (!fs.existsSync(providersFile)) {
         id: entry.id,
         document,
         env: { [entry.apiKeyEnv]: 'قيمةٌ لا تُنادَى بها شبكةٌ في حاجزٍ' },
+        egress: probeEgress(entry.id, entry.endpoint),
       });
       if (adapter.endpoint.protocol !== 'https:') {
         violations.push(`I8: عنوانُ المزوّدِ «${entry.id}» ليس بتعميةٍ.`);
@@ -581,6 +653,92 @@ if (testCode === '') {
   }
 }
 
+const inferenceClosure = { size: 0 };
+// ── I13: لا طريقَ إلى الشبكةِ من الاستدلالِ إلا بوابةُ الخروج (‏`WL-686`، G6/`M6.05`) ──
+// يُمشى إغلاقُ استيراداتِ `src/inference` كلُّه (‏لا ملفّاتُه وحدَها): وحدةٌ تستوردُ ما يفتحُ
+// مِقبساً بالواسطةِ طريقٌ بديلٌ كالمباشر. وناقلُ الخروجِ نفسُه لا يُستوردُ من الاستدلال: هو
+// يُحقَنُ في البوابةِ عندَ التركيبِ، فاستيرادُه هنا نداءٌ للشبكةِ يتخطّى التفويض.
+{
+  const NETWORK_SPECIFIER = /^(?:node:)?(?:https?|http2|net|tls|dgram)$|^undici$/u;
+  const IMPORT_SPECIFIER =
+    /(?:import|export)\s[^'"`;]*?from\s*['"]([^'"]+)['"]|import\s*\(\s*['"]([^'"]+)['"]\s*\)|import\s*['"]([^'"]+)['"]/gu;
+  const TRANSPORT_FILE = path.join('src', 'egress', 'https-transport.mjs');
+  /** @param {string} dir @returns {string[]} */
+  const modulesUnder = (dir) => {
+    const full = path.join(ROOT, dir);
+    if (!fs.existsSync(full)) return [];
+    /** @type {string[]} */
+    const found = [];
+    for (const entry of fs.readdirSync(full, { withFileTypes: true })) {
+      const relative = path.join(dir, entry.name);
+      if (entry.isDirectory()) found.push(...modulesUnder(relative));
+      else if (/\.m[jt]s$/u.test(entry.name)) found.push(relative);
+    }
+    return found;
+  };
+  const queue = modulesUnder(path.join('src', 'inference'));
+  /** @type {Set<string>} */
+  const seen = new Set();
+  while (queue.length > 0) {
+    const file = /** @type {string} */ (queue.pop());
+    if (seen.has(file)) continue;
+    seen.add(file);
+    const code = codeOf(readFile(file));
+    for (const match of code.matchAll(IMPORT_SPECIFIER)) {
+      const spec = match[1] ?? match[2] ?? match[3] ?? '';
+      if (NETWORK_SPECIFIER.test(spec)) {
+        violations.push(
+          `I13: \`${file}\` (‏في إغلاقِ استيراداتِ الاستدلال) يستوردُ \`${spec}\` دونَ بوابةِ الخروج.`,
+        );
+      }
+      if (!spec.startsWith('.')) continue;
+      let resolved = path.normalize(path.join(path.dirname(file), spec));
+      if (!fs.existsSync(path.join(ROOT, resolved)) && resolved.endsWith('.mjs')) {
+        resolved = resolved.replace(/\.mjs$/u, '.mts');
+      }
+      if (!fs.existsSync(path.join(ROOT, resolved))) {
+        violations.push(
+          `I13: استيرادٌ محلّيٌّ غيرُ محسومٍ في \`${file}\` («${spec}») — الحاجزُ مغلقٌ لا يتجاهلُه.`,
+        );
+        continue;
+      }
+      if (resolved === TRANSPORT_FILE) {
+        violations.push(
+          `I13: \`${file}\` يستوردُ ناقلَ الخروجِ مباشرةً — النقلُ يُحقَنُ في البوابةِ لا يُستورَد.`,
+        );
+      }
+      queue.push(resolved);
+    }
+    if (/\b(?:fetch|WebSocket|XMLHttpRequest)\s*\(/u.test(code)) {
+      violations.push(`I13: \`${file}\` (‏في إغلاقِ استيراداتِ الاستدلال) ينادي الشبكةَ مباشرةً.`);
+    }
+  }
+  inferenceClosure.size = seen.size;
+  if (!seen.has(path.join('src', 'egress', 'egress-gate.mjs'))) {
+    violations.push(
+      'I13: إغلاقُ استيراداتِ الاستدلالِ لا يبلغُ `src/egress/egress-gate.mjs` — فمُوائمُ الشبكةِ لا يمرُّ بالبوابة.',
+    );
+  }
+  const egressTest = readFile(path.join('tests', 'inference', 'https-egress.test.mjs'));
+  if (egressTest === '') {
+    violations.push(
+      'I13: `tests/inference/https-egress.test.mjs` غائبٌ — والمرورُ بالبوابةِ بلا قياسٍ ادّعاء.',
+    );
+  } else {
+    for (const [needle, why] of /** @type {Array<[string, string]>} */ ([
+      ['EGRESS_GATE_REQUIRED', 'رفضُ مُوائمٍ بلا بوابةٍ غيرُ مقيس'],
+      ["STATE_ENV: 'production'", 'الرفضُ في الإنتاجِ غيرُ مقيس'],
+      ['DESTINATION_UNKNOWN', 'رفضُ جهةٍ غيرِ مسجَّلةٍ غيرُ مقيس'],
+      ['NOT_AUTHORIZED', 'رفضُ جهةٍ أو فاعلٍ غيرِ مأذونٍ غيرُ مقيس'],
+      ['DESTINATION_MISMATCH', 'رفضُ عنوانٍ يخالفُ المسجَّلَ غيرُ مقيس'],
+      ["'egress.sent'", 'قيدُ الخروجِ في سجلِّه غيرُ مقيس'],
+      ['IMPORT_SPECIFIER', 'الفحصُ البنيويُّ لإغلاقِ الاستيراداتِ غيرُ مقيس'],
+    ])) {
+      if (!egressTest.includes(needle)) violations.push(`I13: ${why} (${needle}).`);
+    }
+  }
+}
+
 if (violations.length > 0) {
   console.error('⛔ حاجز مُوائم الاستدلال رفض:');
   for (const violation of violations) console.error(`   • ${violation}`);
@@ -588,5 +746,5 @@ if (violations.length > 0) {
 }
 
 console.log(
-  `✅ حاجز مُوائم الاستدلال: ${adapterFiles.length} ملفَّ مُوائمٍ بلا سياسةٍ ولا مستودعٍ ولا سجلٍّ في يدِه ولا تفويضٍ يمنحُه لنفسِه، ومُوائمٌ حتميٌّ لا يستعملُ شبكةً ولا نظامَ ملفّاتٍ فإعلانُ \`disabled\` مقيسٌ لا مُصدَّقٌ، وبلا قيمةٍ تُشبِهُ مفتاحاً في الشفرةِ والمفتاحُ باسمِ متغيّرِ بيئةٍ وحدَه، و${FORBIDDEN_RESULT_FIELDS.length} حقلَ سلطةٍ مرفوضاً في الناتجِ، وكلُّ ناتجٍ يمرُّ بـ\`assertAdapterResult\` بمُهلةٍ تُجهِضُ بإشارةٍ لا تُهمِلُ النداءَ، ومُوائمُ \`https\` يأخذُ خياراتَ تعميتِه من موضعِ التعميةِ الواحدِ بلا ذكرٍ لـ\`rejectUnauthorized\` في نصِّه، ويقرأُ مفتاحَه من البيئةِ عندَ كلِّ نداءٍ، ولجسمِ ردِّه سقفٌ، ومقيسٌ على مِقبسٍ حقيقيٍّ في \`tests/inference/https-adapter.test.mjs\`؛ ولا مزوّدَ إلا مُعلَناً في \`config/${INFERENCE_PROVIDERS_FILE}\` — **مَقيساً ببناءِ مُوائمٍ لكلِّ مزوّدٍ مُعلَنٍ هنا لا بقراءةِ نصِّها** — وبلا عنوانٍ مكتوبٍ في شفرةِ \`src/\`، ورفضُ الإعلانِ الفاسدِ مقيسٌ في \`tests/inference/providers.test.mjs\`؛ ولا سقفَ رموزٍ في الشفرةِ — الحدُّ والنافذةُ من \`config/quotas.yaml\` **مقابَلَينِ بها هنا** وغيابُ الحصّةِ رفضٌ مُسمّىً مقيسٌ بتشغيلِه، ونافذةُ الميزانيةِ مستقلّةٌ عن نافذةِ حدِّ المعدَّلِ، والاستهلاكُ يُقيَّدُ في دفترِ التكلفةِ ببندِ الوثيقةِ وفشلُ القيدِ يمنعُ المُخرَجَ، ودوامُ الميزانيةِ ودفترُ التكلفةِ إلزامٌ لا خيارٌ — مخزنُ القرصِ والدفترُ مُلزَمانِ عندَ البناءِ ولا مسارَ اختياريٍّ يعودُ بالعدّادِ إلى الذاكرةِ.`,
+  `✅ حاجز مُوائم الاستدلال: ${adapterFiles.length} ملفَّ مُوائمٍ بلا سياسةٍ ولا مستودعٍ ولا سجلٍّ في يدِه ولا تفويضٍ يمنحُه لنفسِه، ومُوائمٌ حتميٌّ لا يستعملُ شبكةً ولا نظامَ ملفّاتٍ فإعلانُ \`disabled\` مقيسٌ لا مُصدَّقٌ، وبلا قيمةٍ تُشبِهُ مفتاحاً في الشفرةِ والمفتاحُ باسمِ متغيّرِ بيئةٍ وحدَه، و${FORBIDDEN_RESULT_FIELDS.length} حقلَ سلطةٍ مرفوضاً في الناتجِ، وكلُّ ناتجٍ يمرُّ بـ\`assertAdapterResult\` بمُهلةٍ تُجهِضُ بإشارةٍ لا تُهمِلُ النداءَ، ومُوائمُ \`https\` يأخذُ خياراتَ تعميتِه من موضعِ التعميةِ الواحدِ بلا ذكرٍ لـ\`rejectUnauthorized\` في نصِّه، ويقرأُ مفتاحَه من البيئةِ عندَ كلِّ نداءٍ، ولجسمِ ردِّه سقفٌ، ومقيسٌ على مِقبسٍ حقيقيٍّ في \`tests/inference/https-adapter.test.mjs\`؛ ولا مزوّدَ إلا مُعلَناً في \`config/${INFERENCE_PROVIDERS_FILE}\` — **مَقيساً ببناءِ مُوائمٍ لكلِّ مزوّدٍ مُعلَنٍ هنا لا بقراءةِ نصِّها** — وبلا عنوانٍ مكتوبٍ في شفرةِ \`src/\`، ورفضُ الإعلانِ الفاسدِ مقيسٌ في \`tests/inference/providers.test.mjs\`؛ ولا سقفَ رموزٍ في الشفرةِ — الحدُّ والنافذةُ من \`config/quotas.yaml\` **مقابَلَينِ بها هنا** وغيابُ الحصّةِ رفضٌ مُسمّىً مقيسٌ بتشغيلِه، ونافذةُ الميزانيةِ مستقلّةٌ عن نافذةِ حدِّ المعدَّلِ، والاستهلاكُ يُقيَّدُ في دفترِ التكلفةِ ببندِ الوثيقةِ وفشلُ القيدِ يمنعُ المُخرَجَ، ودوامُ الميزانيةِ ودفترُ التكلفةِ إلزامٌ لا خيارٌ — مخزنُ القرصِ والدفترُ مُلزَمانِ عندَ البناءِ ولا مسارَ اختياريٍّ يعودُ بالعدّادِ إلى الذاكرةِ؛ ولا خروجَ من الاستدلالِ إلا عبرَ بوابةِ الخروجِ — ${inferenceClosure.size} وحدةً في إغلاقِ استيراداتِه بلا وحدةِ شبكةٍ ولا \`fetch\`، ومُوائمُ الشبكةِ لا يُبنى بلا \`EgressGate\` حقيقيّةٍ في الإنتاجِ وخارجَه (‏\`I13\`، \`WL-686\`).`,
 );

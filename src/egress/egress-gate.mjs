@@ -99,11 +99,14 @@ export class EgressError extends Error {
  * @property {string} [classification] تصنيف البيانات: `public` أو `internal` أو `sensitive` أو `secret`.
  * @property {string} [resourceId] معرّف المورد المُخرَج؛ يُبنى منه مفتاح المورد.
  * @property {Record<string, unknown>} [context] سياق إضافي يُدمج في طلب التفويض.
+ * @property {{ headers?: Record<string, string> } & Record<string, unknown>} [envelope] ظرفُ النقل
+ *   (‏`WL-686`): ما يلزمُ الناقلَ وليس بياناتٍ — يُمرَّرُ إلى الناقلِ كما هو ولا يُكتَبُ في السجلّ.
+ *   **وترويساتُه تُقاسُ مع الحمولة** لأنّها تخرجُ معها: ظرفٌ لا يُقاسُ قناةُ إخراجٍ بلا حدّ.
  */
 
 export class EgressGate {
   /**
-   * @param {{ enforcementPoint?: import('../policy/enforcement-point.mjs').EnforcementPoint, log?: { append: (type: string, actor: string, payload: object) => unknown }, transport?: (record: { destination: EgressDestination, bytes: number, payload: string | Uint8Array }) => Promise<unknown>, destinations?: readonly EgressDestination[], quarantine?: import('../governance/quarantine.mjs').QuarantineReporter | null, classifier?: EgressClassifier | null, lattice?: import('../data/classification.mjs').ClassificationLattice, env?: NodeJS.ProcessEnv, callsPerWindow?: number, windowMs?: number, maxPayloadBytes?: number, now?: () => Date }} [deps]
+   * @param {{ enforcementPoint?: import('../policy/enforcement-point.mjs').EnforcementPoint, log?: { append: (type: string, actor: string, payload: object) => unknown }, transport?: (record: { destination: EgressDestination, bytes: number, payload: string | Uint8Array, envelope?: Record<string, unknown> }) => Promise<unknown>, destinations?: readonly EgressDestination[], quarantine?: import('../governance/quarantine.mjs').QuarantineReporter | null, classifier?: EgressClassifier | null, lattice?: import('../data/classification.mjs').ClassificationLattice, env?: NodeJS.ProcessEnv, callsPerWindow?: number, windowMs?: number, maxPayloadBytes?: number, now?: () => Date }} [deps]
    */
   constructor({
     enforcementPoint,
@@ -162,6 +165,21 @@ export class EgressGate {
   static sizeOf(payload) {
     if (payload instanceof Uint8Array) return payload.byteLength;
     return Buffer.byteLength(String(payload ?? ''), 'utf8');
+  }
+
+  /**
+   * حجمُ ترويساتِ الظرفِ بالبايت (‏`WL-686`): الاسمُ والقيمةُ معاً، لأنّ كليهما يخرج.
+   * @param {EgressRequest['envelope']} envelope
+   * @returns {number}
+   */
+  static envelopeSizeOf(envelope) {
+    const headers = envelope?.headers;
+    if (headers === undefined || headers === null) return 0;
+    let total = 0;
+    for (const [key, value] of Object.entries(headers)) {
+      total += Buffer.byteLength(key, 'utf8') + Buffer.byteLength(String(value ?? ''), 'utf8');
+    }
+    return total;
   }
 
   /**
@@ -253,7 +271,7 @@ export class EgressGate {
     const actor = /** @type {{ id?: unknown }} */ (request.actor ?? {});
     const actorId = typeof actor.id === 'string' ? actor.id : 'unknown';
     const claimed = request.classification ?? UNCONFIRMED_FLOOR;
-    const bytes = EgressGate.sizeOf(request.payload);
+    const bytes = EgressGate.sizeOf(request.payload) + EgressGate.envelopeSizeOf(request.envelope);
     const facts = { actorId, destination: request.destination, bytes, classification: claimed };
 
     const destination = this.destinations.get(request.destination);
@@ -333,7 +351,12 @@ export class EgressGate {
 
     let result;
     try {
-      result = await this.transport({ destination, bytes, payload: request.payload });
+      result = await this.transport({
+        destination,
+        bytes,
+        payload: request.payload,
+        ...(request.envelope === undefined ? {} : { envelope: request.envelope }),
+      });
     } catch (error) {
       throw await this.#refuse(
         EGRESS_ERRORS.TRANSPORT_FAILED,

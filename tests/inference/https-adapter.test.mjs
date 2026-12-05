@@ -31,6 +31,7 @@ import {
   redact,
   REDACTION_MARK,
 } from '../../src/inference/adapters/https.mjs';
+import { egressBindingFor } from '../helpers/inference-egress.mjs';
 import { gateWithAdapter, minister } from '../helpers/inference-gate.mjs';
 import { issueMaterial } from '../helpers/tls-material.mjs';
 
@@ -118,6 +119,8 @@ function declarationFor(port, overrides = {}) {
       outputTokens: ['usage', 'completion_tokens'],
     },
     env: { ...process.env, [KEY_ENV]: SECRET, [CA_ENV]: TRUSTED.caFile },
+    // `WL-686`: لا مُوائمَ بلا بوابةِ خروجٍ حقيقيّة؛ والجهةُ المسجَّلةُ هي المِقبسُ المحلّيّ.
+    egress: egressBindingFor({ uri: `https://127.0.0.1:${port}/v1/infer` }).binding,
     ...overrides,
   });
 }
@@ -412,8 +415,9 @@ test('الاستدلالُ يمرُّ بالبوابةِ نفسِها إلى م�
     }),
   );
   try {
+    const egress = egressBindingFor({ uri: `https://127.0.0.1:${server.port}/v1/infer` });
     const { gate, log, purpose } = await gateWithAdapter({
-      execute: httpsExecutor(declarationFor(server.port)),
+      execute: httpsExecutor(declarationFor(server.port, { egress: egress.binding })),
     });
     const outcome = await gate.infer({
       actor: minister(),
@@ -423,6 +427,11 @@ test('الاستدلالُ يمرُّ بالبوابةِ نفسِها إلى م�
     });
     assert.equal(outcome.output, 'جوابٌ عبرَ الشبكةِ');
     assert.equal(outcome.usage.inputTokens, 13);
+    // `WL-686`: والنداءُ خروجٌ مُصرَّحٌ مسجَّلٌ في سجلِّ الخروج، بلا مفتاحٍ فيه.
+    const sent = egress.log.events.filter((event) => event.type === 'egress.sent');
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0]?.payload['destination'], 'adapter:provider-test');
+    assert.ok(!JSON.stringify(egress.log.events).includes(SECRET));
     const completed = log.events.filter((event) => event.type === 'inference.completed');
     assert.equal(completed.length, 1);
     assert.equal(server.calls.length, 1);
