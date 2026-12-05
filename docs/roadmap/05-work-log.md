@@ -1,3 +1,46 @@
+### [2026-12-06] — WL-688 — **م2 (‏ن1): خريطةُ البصماتِ المجمَّعةُ مطبَّقةٌ حرفاً — بابُ `WL-668` موصولٌ بنقطةِ الدخول، ومصدرُ أسرارِ `LIVE-80` (‏دليلُ اعتمادِ systemd) موصولٌ بالمصادقة، و`attachGateway` الديوانِ وفقَ ش3؛ تسعُ بصماتٍ مطابقةٌ لـ§10.6، و`WL688_OWNER_AUTHORIZED`، وطفراتٌ تسقط؛ منفَّذٌ مختبَرٌ غيرُ مغلق. `RISK-0054 = NO-GO`**
+
+- **المنفِّذ:** Perplexity Computer (‏Claude Opus 5.5) بقرارِ المالكِ م2 (‏ن1) وم3 (‏B) وش3 في `docs/decisions/WL-681-owner-reviewer-decision-package.md` وتوجيهِه المؤرَّخِ 2026-12-05.
+- **المسار والخطوة:** `WL-681` §10.6 و§15. الفرعُ `wl-688-entry-bundle` من رأسِ `WL-684` ‏`ff4fc9b1` (‏#694)؛ يُعادُ استهدافُه بعدَ دمجِ #694. **فرعُ `wl-688-m2-bundle` (‏`a17c3621`) السابقُ لم يُدفَعْ قطُّ فضاع؛ هذه إعادةُ بناءٍ من الرقعِ المعتمدةِ لا استعادة.** `main` و`#545` لم يُمسّا؛ لا نشرَ ولا هجرة؛ لا مهلةَ ولا تخطّيَ أُضيف.
+- **الحالةُ بعدَ العمل:** 🟨 `LIVE-79` (‏ربطُ الباب) و`LIVE-80` (‏الوصل) منفَّذانِ مختبَرانِ غيرُ مدموجَين، فغيرُ مغلقَين. `RISK-0054 = NO-GO`.
+- **ما تمَّ فعلاً:**
+  1. **إعادةُ القياسِ قبلَ التطبيق** على `c01eee32`/`ff4fc9b1`: بصماتُ «قبل» في §10.6 مطابقةٌ كلُّها، وSHA-256 للرقعِ الأربعِ مطابقة (‏`WL-668-production-entry-door.patch` ‏`8f461bdd…`، و`WL-673-live-80-factor-secrets-wiring.patch` ‏`abf83864…`، و`WL-673-console-gateway.patch` ‏`e520a42c…`، ورقعةُ اختباراتِه ‏`32d01be2…`).
+  2. **التطبيقُ بالترتيب** (‏`git apply --index`) ثمّ القياس: `scripts/production-entry.mjs` ‏`361912d0`، و`src/door/production-door.mjs` ‏`ffce9482`، و`src/console/royal-console.mjs` ‏`8317b4a2`، و`src/transport/problem.mjs` ‏`0ec19999`، و`config/royal-console.yaml` ‏`d4a189ec`، و`tests/door/production-door.test.mjs` ‏`14c2e6d2`؛ و`db.mjs` ‏`8e543cb4` و`factor-secrets-credential-dir.mjs` ‏`a3d21571` و`production-runtime.mts` ‏`5b6ebe24` بلا تغيير — تسعٌ مطابقةٌ لـ§10.6 حرفاً. و`halt-switch.mts` باقٍ `617b2708`.
+  3. **الإذنُ في الحارس:** `WL688_OWNER_AUTHORIZED` بالملفّاتِ السبعةِ في `tests/sim/tpm-ceremony-guard.test.mjs`، أوّلَ السلسلة. قيسَ بحذفِها: الحارسُ يرسبُ مسمّياً ستّةَ ملفّات (‏السابعُ `production-runtime.mts` تغطّيه خريطةُ `WL-684`)؛ وبها ينجح.
+  4. **ش3 مقيسٌ:** `tests/console/console-attach-gateway.test.mjs` (‏3/3): وصلٌ ثانٍ يُرَدُّ `CONSOLE_GATEWAY_ATTACHED`، وفكُّ ربطٍ قديمٍ لا يفكُّ وصلاً أحدث.
+  5. **معيارُ `LIVE-80`:** `tests/production/live-80-credential-dir-criterion.test.mjs` (‏3/3) على `createProductionSystem` بالمزوِّدِ الحقيقيِّ `createCredentialDirFactorSecrets` مبنيّاً كما تبنيه نقطةُ الدخول، فوقَ دليلٍ مؤقّتٍ بشكلِ `$CREDENTIALS_DIRECTORY`: السرُّ الصحيحُ يفتحُ جلسةً وغيرُه `AUTHN_FACTOR_INVALID`؛ والتدويرُ باستبدالِ الملفِّ بلا إعادةِ تشغيل؛ وملفٌّ ‏0640 أو غائبٌ `AUTHN_SECRET_MISSING` بلا ظهورِ المادّة. **السرُّ عشوائيٌّ مولَّدٌ في الاختبار، لا سرٌّ إنتاجيّ.**
+  6. **الطفرات** (‏كلٌّ ثمّ أُعيدَ الملفُّ وقيسَت بصمتُه): قبولُ وصلٍ ثانٍ ⇒ يسقطُ 1؛ البابُ لا يصِلُ الديوان ⇒ يسقطُ 1؛ الإغلاقُ بلا فكِّ ربط ⇒ يسقطُ 1؛ حذفُ فحصِ الشكل ⇒ يسقطُ 1؛ حذفُ تعيينِ حالةِ `CONSOLE_GATEWAY_ATTACHED` ⇒ يسقطُ 2؛ حذفُ علَمِ `live` ⇒ يسقطُ 1 (‏بالاختبارِ الجديد). وحذفُ فحصِ الهويّةِ وحدَه نجا — مكافئٌ لأنّ علَمَ `live` يحرسُ الحالةَ نفسَها، ومعلَنٌ لا مخفيّ.
+  7. **الترقيم:** `WL-685`/`WL-686`/`WL-687` محجوزةٌ لطلباتٍ مفتوحة (‏#695/#692/#696) فأُعلِنَت فجواتٍ تُحذَفُ عندَ دمجِها (‏سابقةُ `WL-529`). والعدّادُ 313 ⇒ 315 في `docs/ROOT_OF_TRUST.md`.
+- **الدليل:**
+  - `npm run typecheck` ⇒ 0، `npm run lint` ⇒ 0؛ و`guard:console` و`guard:transport` و`guard:api` ⇒ 0.
+  - `tests/door` و`tests/console` و`tests/transport` و`tests/authn/factor-secrets-credential-dir*` و`wl-673-reader-floor-publish` ⇒ 86/86. والجديدانِ 3/3 و3/3. و`tpm-ceremony-guard` ⇒ 4 نجاح و4 تخطٍّ بيئيٌّ قائم (‏swtpm). والمجموعةُ الكاملةُ على CI.
+- **ما لم يتمَّ ولماذا:**
+  - لا دينَ يُغلَق: الإغلاقُ بعدَ الدمجِ وCI والمراجعةِ الأمنيّةِ المستقلّة.
+  - السرُّ الحقيقيُّ ومادّةُ TLS والمضيفُ ومصدرُ الحداثةِ (‏`R3-A-01`) لدى المالكِ أو المجلس؛ لا يُختلَق شيءٌ منها.
+  - **ملاحظة:** `production-entry.mjs` يقرأُ `loadKingAuthPolicy({ dir: 'config' })` نسبيّاً إلى دليلِ العمل — داخلَ البصمةِ المعتمدةِ فلا يُغيَّرُ إلّا ببصمةٍ جديدة؛ تُعرَضُ على المالك.
+- **الديون:** `LIVE-79` و`LIVE-80` منفَّذانِ مختبَرانِ (‏§8)، صنفُهما C بلا تغيير. `RISK-0054 = NO-GO`.
+- **الـcommit:** على الفرع `wl-688-entry-bundle`.
+- **الأثر على المسارات الأخرى:** تعارضٌ متوقَّعٌ معَ #697 و#694 في سلسلةِ خرائطِ الحارسِ والوثائقِ المشتركة؛ يُحَلُّ بدمجِ التكاملِ في الفرعِ بلا دفعٍ قسريّ.
+- **غيرُ متأثِّرٍ:** `docs/CURRENT_STATE.md` — تُحدَّثُ بعدَ الدمج.
+- **الملفات المتأثرة:**
+  - `scripts/production-entry.mjs`
+  - `src/door/production-door.mjs`
+  - `src/console/royal-console.mjs`
+  - `src/transport/problem.mjs`
+  - `config/royal-console.yaml`
+  - `tests/door/production-door.test.mjs`
+  - `tests/console/console-attach-gateway.test.mjs`
+  - `tests/production/live-80-credential-dir-criterion.test.mjs`
+  - `tests/sim/tpm-ceremony-guard.test.mjs`
+  - `config/work-log-ids.yaml`
+  - `docs/audit/work-log-id-map.md`
+  - `docs/ROOT_OF_TRUST.md`
+  - `docs/roadmap/06-debt-register.md`
+  - `docs/roadmap/UNIFIED_DEBT_REGISTER.md`
+  - `docs/roadmap/05-work-log.md`
+  - `PROJECT_STATUS.md`
+  - `docs/HANDOFF.md`
+
 ### [2026-12-05] — WL-684 — **`LIVE-68`: تطبيقُ رقعتَي نشرِ حدِّ القارئِ بقرارِ المالكِ م1 (‏`WL-681` §10.4): `production-runtime.mts` ‏`67aa6a5b` ⇒ `5b6ebe24` بالبصماتِ حرفاً، وخريطةُ `WL684_OWNER_AUTHORIZED` في حارسِ `WL-429`، و3/3 وخمسُ طفراتٍ تسقط؛ منفَّذٌ مختبَرٌ غيرُ مغلق. `RISK-0054 = NO-GO`**
 
 - **المنفِّذ:** Perplexity Computer (‏Claude Opus 5.5، وكيلُ التنفيذِ للحزمِ المحميّة) بقرارِ المالكِ م1 (‏`LIVE-68` = س1) في `docs/decisions/WL-681-owner-reviewer-decision-package.md` وتوجيهِه المؤرَّخِ 2026-12-05.
