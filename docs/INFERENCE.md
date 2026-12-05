@@ -277,7 +277,8 @@
 إنتاجيٍّ للاستدلالِ **خارجَ البوابةِ التي يشترطُها G6** (‏`WL-673` §2.1، ف4). وصارَ:
 
 1. **لا مُوائمَ بلا بوابة.** `createHttpsAdapter` يشترطُ `options.egress = { gate, actor, destination?,
-   classification?, resourceId? }`، و`gate` نسخةٌ حقيقيّةٌ من `EgressGate` (‏`instanceof`، لا شبيهٌ بشكلِها)،
+   classification?, resourceId? }`، و`gate` نسخةٌ حقيقيّةٌ من `EgressGate` (‏`EgressGate.isGenuine` بعلامةٍ خاصّةٍ `#genuine`، ونموذجُها
+   `EgressGate.prototype` بعينِه بلا `send` خاصّة؛ والبوابةُ ونموذجُها مُجمَّدان — فلا شبيهٌ ولا صنفٌ فرعيٌّ، S-1)،
    في الإنتاجِ (‏`STATE_ENV=production`) وخارجَه سواءً؛ وغيابُها رفضٌ مسمّى
    `INFERENCE_ADAPTER_EGRESS_GATE_REQUIRED` عندَ البناءِ لا عندَ النداء.
 2. **كلُّ نداءٍ `gate.send`.** الوجهةُ معرِّفٌ مسجَّلٌ في البوابةِ (‏افتراضُه معرِّفُ المزوِّد)، والسياسةُ تُقيَّمُ
@@ -288,10 +289,25 @@
    الوحيدُ الذي يفتحُ مِقبساً: يتّصلُ بـ`destination.uri` المسجَّلِ لا بما يطلبُه المُنادي، ويرفضُ مخالفةَ
    `expectedUri` (‏`EGRESS_HTTPS_DESTINATION_MISMATCH`) وغيرَ `https` (‏`EGRESS_HTTPS_INSECURE`) وترويسةً فيها
    CR/LF (‏`EGRESS_HTTPS_ENVELOPE_INVALID`)، والتعميةُ من `secureClientOptions`، ولجسمِ الردِّ سقف. وهو يُحقَنُ في
-   البوابةِ عندَ التركيبِ ولا يستوردُه الاستدلال.
-4. **لا طريقَ بديل.** الحاجزُ `I13` يمشي إغلاقَ استيراداتِ `src/inference` كلَّه (‏18 وحدة) ويرسبُ على أيِّ
-   وحدةِ شبكةٍ (‏`node:http(s)`/`http2`/`net`/`tls`/`dgram`/`undici`) أو `fetch(` أو استيرادٍ للناقل؛ و`I6`
-   يشترطُ `egress.gate.send(` و`instanceof EgressGate` في المُوائمِ ويُشغِّلُه بلا بوابةٍ ليقيسَ الرفض.
+   البوابةِ عندَ التركيبِ ولا يستوردُه الاستدلال. وبعدَ المراجعةِ الأمنيّة: يرفضُ `host` وترويساتِ التأطيرِ وكلَّ
+   `proxy-*` (‏`EGRESS_HTTPS_HEADER_FORBIDDEN`) ويُثبِّتُ `servername` والتحقّقَ من الشهادةِ على مضيفِ الجهةِ
+   المسجَّلة (‏S-3)، وله مُهلةٌ افتراضيّةٌ 30 ثانية (‏`EGRESS_HTTPS_TIMEOUT`، S-4)، وجذرُ الثقةِ `caFile` من سجلِّ
+   الجهةِ لا من الظرف (‏`EGRESS_HTTPS_TRUST_MISMATCH`، S-5)، وخطأُ المِقبسِ الخامُ يُلَفُّ في
+   `EGRESS_HTTPS_REQUEST_FAILED` بعدَ حجبِ قيمِ الترويسات (‏S-6).
+3-أ. **الرفضُ قبلَ التفويض.** المُوائمُ يقابلُ عنوانَ الجهةِ المسجَّلِ (‏`EgressGate.destinationUri`) وجذرَ ثقتِها
+   (‏`destinationCaFile`) بإعلانِه قبلَ `gate.send` ⇒ `INFERENCE_ADAPTER_EGRESS_DESTINATION_MISMATCH` بلا خصمِ حصّةٍ
+   ولا استهلاكِ تذكرة (‏L2، S-5)؛ ويرفضُ ترويسةً ثابتةً محظورةً عندَ الإعلان، ومفتاحاً خارجَ ASCII المرئيِّ
+   (‏`INFERENCE_ADAPTER_KEY_INVALID`، S-7).
+4. **لا طريقَ بديلٌ معروف — فحصٌ ساكنٌ بأفضلِ جهد.** الحاجزُ `I13` يمشي إغلاقَ استيراداتِ `src/inference` كلَّه
+   (‏18 وحدة) ويرسبُ على أيِّ وحدةِ شبكةٍ أو تنفيذٍ (‏`node:http(s)`/`http2`/`net`/`tls`/`dgram`/`dns`/
+   `child_process`/`worker_threads`/`cluster`/`module`/`vm`/`inspector`/`wasi`/`undici` ومساراتِها الفرعيّة)، وعلى
+   `import(` بلا نصٍّ حرفيٍّ و`require`/`createRequire`، وعلى المعرِّفاتِ `fetch`/`WebSocket`/`XMLHttpRequest`/
+   `EventSource` ولو عبرَ `globalThis[...]`، وعلى استيرادِ الناقل (‏S-2). وهو **ليس عزلاً**: يُغلِقُ الطرقَ المعروفةَ
+   ويُقاسُ بـ13 طفرةً في `tests/tooling/guard-inference-i13.test.mjs`، والضمانُ الوقتيُّ هو فحصُ البوابةِ الحقيقيّةِ
+   (‏البندُ 1) وسياسةُ شبكةِ العمليّةِ عندَ التركيب. و`I6` يشترطُ `egress.gate.send(` و`EgressGate.isGenuine(`
+   و`egress.gate.destinationUri(` في المُوائمِ ويُشغِّلُه بلا بوابةٍ ليقيسَ الرفض.
+
+المراجعتانِ وجدولُ الردِّ عليهما في [`docs/reviews/WL-686/`](reviews/WL-686/response.md).
 
 **ما لم يُفعَل (‏مدخلاتُ المالك):** لا مزوِّدَ حقيقيَّ ولا مفتاحَ ولا وجهةَ أُضيفت؛ `config/policies.yaml`
 لم يتغيّر، والاختباراتُ تُسجِّلُ وجهةَ اختبارٍ في نسخةٍ مؤقّتةٍ من الحزمة (‏`tests/helpers/inference-egress.mjs`).
@@ -301,15 +317,16 @@
 
 | ما قِيسَ                                         | النتيجةُ |
 | ------------------------------------------------ | -------- |
-| `node --test tests/inference/https-egress.test.mjs` | **5 ناجحاً · 0 فاشلاً** |
-| `node --test tests/inference/*.test.mjs tests/egress/*.test.mjs tests/notifications` | **131 ناجحاً · 0 فاشلاً · 2 متروكانِ** (‏اختبارا الإرسالِ الحيِّ للإشعاراتِ، سابقانِ) |
+| `node --test tests/inference/https-egress.test.mjs` | **13 ناجحاً · 0 فاشلاً** |
+| `node --test tests/inference/*.test.mjs tests/egress/*.test.mjs tests/notifications` | **139 ناجحاً · 0 فاشلاً · 2 متروكانِ** (‏اختبارا الإرسالِ الحيِّ للإشعاراتِ، سابقانِ) |
+| `node --test tests/tooling/guard-inference-i13.test.mjs` | **1 ناجحاً**: ضابطٌ ⇒ `0`، و13 طفرةً ⇒ `1` كلٌّ |
 | `node scripts/guard-inference.mjs`               | رمزُ خروجٍ **`0`** |
 
 | المسخُ المُتعمَّدُ                                          | الأثرُ المقيسُ            |
 | ----------------------------------------------------------- | ------------------------- |
 | استيرادُ `node:https` في وحدةٍ تحتَ `src/inference`          | الحاجزُ `I13` ⇒ خروجٌ `1` |
 | نداءُ `fetch(` في وحدةٍ تحتَ `src/inference`                 | الحاجزُ `I13` ⇒ خروجٌ `1` |
-| نزعُ `egress.gate.send(` أو فحصِ `instanceof EgressGate`    | الحاجزُ `I6` ⇒ خروجٌ `1`  |
+| نزعُ `egress.gate.send(` أو فحصِ `EgressGate.isGenuine(`    | الحاجزُ `I6` ⇒ خروجٌ `1`  |
 | الاستعادةُ                                                   | خروجٌ `0`                 |
 
 ## 5 — ما لم يُسدَّدْ بعدُ من `D-11` (مُعلَنٌ لا مُدَّعىً سدادُه)
