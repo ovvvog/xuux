@@ -21,6 +21,7 @@
   - `config/work-log-ids.yaml`
   - `docs/audit/work-log-id-map.md`
   - `docs/roadmap/06-debt-register.md`
+  - `docs/roadmap/UNIFIED_DEBT_REGISTER.md`
   - `docs/roadmap/05-work-log.md`
   - `PROJECT_STATUS.md`
   - `docs/HANDOFF.md`
