@@ -197,8 +197,12 @@ test('WL-286 — لا وظيفةَ preflight بعدَ نقل CI إلى GitHub-ho
   assert.ok(jobs['gate-report'], 'وظيفةُ gate-report قائمةٌ.');
   // validate لا تحتاج preflight بعد الآن
   assert.notEqual(jobs.validate?.needs, 'preflight', 'validate لا يحتاج preflight.');
-  // gate-report يحتاج validate وحدها
-  assert.deepEqual(jobs['gate-report']?.needs, ['validate'], 'gate-report يحتاج validate وحدها.');
+  // WL-685: gate-report يحتاج حكمَ quality-gate الجامعَ (‏validate وtpm-sim معاً) وحدَه
+  assert.deepEqual(
+    jobs['gate-report']?.needs,
+    ['quality-gate'],
+    'gate-report يحتاج quality-gate وحدها.',
+  );
   // gate-report لا يذكر preflight
   assert.doesNotMatch(
     String(jobs['gate-report']?.steps?.[0]?.run ?? ''),
