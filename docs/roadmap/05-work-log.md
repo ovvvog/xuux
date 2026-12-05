@@ -66,6 +66,11 @@
   - `tests/sim/tpm-ceremony-guard.test.mjs`
   - `config/work-log-ids.yaml`
   - `docs/audit/work-log-id-map.md`
+  - `docs/roadmap/06-debt-register.md` — صفُّ `DOC-20` يُشيرُ إلى التنفيذ.
+  - `docs/roadmap/UNIFIED_DEBT_REGISTER.md` — مُولَّدٌ من السجلّ.
+  - `docs/roadmap/05-work-log.md`
+  - `PROJECT_STATUS.md`
+  - `docs/HANDOFF.md`
 
 ### [2026-12-05] — WL-681 — **حزمةُ قرارِ المالكِ والمراجعِ الموحَّدة (‏`XUUX — OWNER & REVIEWER DECISION PACKAGE`): 8 مشكلاتٍ جذريّة، و17 ديناً غيرَ `D` و6 فجوات، و10 قراراتٍ للمالكِ وقرارٌ للمراجعِ و3 مشتركة، وبصماتُ الحزمِ المحميّةِ مقيسةٌ على `28615b5b`؛ لا تغييرَ محميّاً ولا إذن. `RISK-0054 = NO-GO`**
 
