@@ -1,3 +1,43 @@
+### [2026-12-05] — WL-687 — **`WL-673/T2` (‏الفجوةُ ف5): منفِّذُ تمرينِ الاستجابةِ للحوادث `scripts/incident-drill.mjs` بعقدِ خروجٍ 0/78/79 — تنبيه ⇒ حادثة ⇒ إبلاغٌ مُقيَّدٌ غيرُ مُسلَّم ⇒ مراجعة على الوحدةِ الحقيقيّة، بلا قناةٍ خارجيّةٍ ولا مناوبٍ مُختلَق؛ حكمُه بالعقدِ المُلتزَمِ 78 لأنّ المناوبين غيرُ مسمَّين. `LIVE-81` مفتوح. `RISK-0054 = NO-GO`**
+
+- **المنفّذ:** Perplexity Computer (‏Claude Opus 5.5)، منفِّذُ الحزمةِ `WL-687` بتفويضٍ من `/root` (‏`WL-673/T2`).
+- **المسار والخطوة:** الفرعُ `wl-687-incident-drill` من رأسِ التكامل `c01eee32` (‏`wl-532-533-integration`). المسار `M10.03` (‏الاستجابةُ للحوادث)، والدَّين `LIVE-81`، والفجوةُ ف5 في `WL-681`. `main` و`#545` لم يُمسّا؛ لا نشرَ ولا هجرة؛ ولا ملفَّ في نطاقِ `WL-429` المحميّ (‏`tests/sim/tpm-ceremony-guard.test.mjs` أخضر).
+- **الحالة بعد العمل:** 🟡 المنفِّذُ مبنيٌّ ومختبَر؛ لا دينَ أُغلِق. `incident-response` صار مبلوغاً 7/7 من منفِّذِ تمرينٍ محلّيٍّ — **لا تركيبٌ في الإنتاج**. والحكمُ بالعقدِ المُلتزَمِ `incident:precondition-missing` (‏78) لأنّ `staffing.onCall[].person` فارغٌ للدورَين (‏م8).
+- **ما تم فعلاً:**
+  1. **عقدٌ بمخطَّطٍ صارم:** `config/incident-drill.yaml` و`config/schemas/incident-drill.schema.json` — ثلاثةُ أحكامٍ برموزِها، وثلاثةُ سيناريوهات (‏`refusal`/`slow`/`silence`) تُغطّي القواعدَ السبعَ كلَّها، وصفُّ مناوبٍ لكلِّ دورٍ `person: null`، و`notification.externalChannel: none`. والمحمِّلُ يرفضُ (‏78) عقداً يتركُ قاعدةً بلا سيناريو، أو يُكرِّرُها، أو يُسمّي نوبةً أو دوراً غيرَ معلَن.
+  2. **المنفِّذ:** `scripts/incident-drill.mjs` ومكتبتُه `scripts/lib/incident-drill-facts.mjs` — يُركِّبُ `IncidentResponse` الحقيقيَّ على `PersistentEventLog` على القرصِ و`OperationsCenter` و`createServiceLevels` فوقَ `createTelemetry`، ويحقنُ العطبَ في المقاييسِ بأسمائِها المُعلَنة، ويقطعُ المهلاتِ المقروءةَ من `config/incident-response.yaml` بساعةٍ مُقادة. ولكلِّ سيناريو: التنبيهاتُ المتوقَّعةُ بالضبط ⇒ الحوادثُ في مركزِ العمليات ⇒ `deliver()` بمُبلِّغٍ بلا نقطةِ تسليمٍ (‏كلُّ قيدٍ `delivered: false` و`status: 0` على القرص، والمُرسِلُ المحقونُ يُعَدُّ نداؤه إخفاقاً) ⇒ رفضُ إقرارِ غيرِ المناوب ⇒ إقرارُ مناوبِ النوبة ⇒ رفضُ التصعيدِ المبكِّر ⇒ التصعيدُ بالسلَّمِ حتى آخرِه ثم رفضُ الزائد ⇒ رفضُ الإغلاقِ بلا تقريرٍ ورفضُ مراجعةِ المستجيبِ نفسِه ⇒ تقريرٌ من غيرِه بخطِّ زمنٍ من القرص ⇒ إغلاق. ولا يستوردُ وحدةَ شبكةٍ ولا مَدخلاً قياسيّاً ولا عَلَمَ تخطٍّ.
+  3. **الأثرُ كنظائرِه:** تحتَ `.state/incident-drill` (‏مستبعَدٌ من Git): `runs/<runId>/events.log` و`report.json`، و`ledger.jsonl` بقيدِ `incident.drill.completed` أو `incident.drill.refused` بتاريخٍ صالح، و`last-drill.json` — كلُّها `production: false` و`kind: local-drill`. ولم يُلتزَم أثرُ تمرين.
+  4. **`npm run incident:drill`** في `package.json`، و**القاعدةُ R13** في `scripts/guard-incident-response.mjs` (‏المنفِّذُ ومكتبتُه موجودان بلا وحدةِ شبكةٍ ولا مَدخلٍ قياسيٍّ ولا عَلَمِ تخطٍّ، والأمرُ مُعلَن، والاختبارُ يُنادي عمليّةً ابنة) — وطفرةُ حذفِ المنفِّذِ تُسقِطُ الحاجز.
+  5. **`config/unmounted-libraries.yaml`:** حُذِفَ صفُّ `incident-response` لأنه صار مبلوغاً (‏وبقاؤه كان سيُسقِطُ `tests/tooling/unmounted-libraries.test.mjs` تصنيفاً قديماً)، مع ملاحظةٍ صريحةٍ أنّه بلوغٌ من منفِّذِ تمرينٍ لا تركيبٌ تشغيليّ؛ والجدولُ في `docs/roadmap/03-roadmap-to-100.md` صار خمسَ وحدات. وقسم «١١ب» في `docs/INCIDENT_RESPONSE.md`.
+  6. **فجواتُ المعرِّفات:** `WL-682`–`WL-686` مُعلَنةٌ في `config/work-log-ids.yaml` حجزاً لحزمٍ موازيةٍ لم تُدمَج (‏سابقةُ `WL-529`).
+- **الـ commit:** على الفرع `wl-687-incident-drill`.
+- **الدليل:** `node scripts/incident-drill.mjs --json --root <مؤقّت>` ⇒ الخروج 78، 3 سيناريوهات، 7 تنبيهاتٍ هي القواعدُ السبع، 0 إخفاق، 7 إبلاغاتٍ مُقيَّدةٍ غيرِ مُسلَّمة، 0 نداءٍ للمُرسِل، والدورانِ `contact:audit-desk` و`contact:sovereign-desk` بلا شخص. و`tests/incident-response/incident-drill.test.mjs` ‏11/11 (‏0 بمناوبين تثبيتيّين في نسخةٍ مؤقّتةٍ نصُّهم `test-fixture:not-a-person:*`، و78 بالعقدِ الحقيقيّ وبعقدٍ غائبٍ وبعقدٍ ناقصِ التغطيةِ أو بدورٍ غيرِ معلَنٍ وبوسيطٍ غيرِ معروف، و79 بعطبٍ لا يُشعِلُ قواعدَه وبحدِّ طولِ مراجعةٍ مرفوعٍ في الوثيقة). و`node --test tests/incident-response/*.test.mjs tests/tooling/unmounted-libraries.test.mjs tests/sim/tpm-ceremony-guard.test.mjs` ⇒ 60 اختباراً: 56 ناجحاً و0 راسباً و4 متخطّاةً سلفاً في بيئةِ التنفيذِ (‏`pwsh unavailable` في اختبارِ حارسِ `WL-429`، لا من هذا العمل). و`npm run guard:incident-response` ⇒ 0.
+- **ما لم يتم ولماذا:**
+  - **لا قناةَ إبلاغٍ خارجيّة** — البريدُ أو المراسلةُ ومعرِّفاتُها وأسرارُها مدخلاتُ المالك (‏م4/م5)، و`notifications` باقيةٌ غيرَ مركَّبة.
+  - **لا مناوبين مسمَّين** — م8؛ فالحكمُ 78 حتى يُسمّيهم المالك، ولا يُختلَقُ شخص.
+  - **لا تركيبَ في الإنتاج** — `scripts/production-entry.mjs` في النطاقِ المحميّ؛ والبلوغُ هنا من منفِّذِ تمرين.
+  - `LIVE-81` لا يُغلَق هنا؛ الإغلاقُ بعدَ الدمجِ وبقرارِ المالك.
+- **الأثر على المسارات الأخرى:** يُغلقُ شطرَ المنفِّذِ من ف5؛ ويُسقِطُ `incident-response` من قائمةِ الوحداتِ اليتيمة (‏ستٌّ ⇒ خمس). لا يمسُّ `WL-673/T1` (‏`WL-686`) ولا نطاقَ `WL-429`.
+- **غيرُ متأثِّرٍ:** `docs/CURRENT_STATE.md` — لقطةُ حالةٍ مؤرَّخةٌ برأسٍ سابقٍ لا تُحدَّثُ بمنفِّذِ تمرين؛ والتحديثُ في `PROJECT_STATUS.md` وسجلِّ الديون.
+- **الملفات المتأثرة:**
+  - `config/incident-drill.yaml`
+  - `config/schemas/incident-drill.schema.json`
+  - `scripts/incident-drill.mjs`
+  - `scripts/lib/incident-drill-facts.mjs`
+  - `tests/incident-response/incident-drill.test.mjs`
+  - `scripts/guard-incident-response.mjs`
+  - `package.json`
+  - `config/unmounted-libraries.yaml`
+  - `config/work-log-ids.yaml`
+  - `docs/INCIDENT_RESPONSE.md`
+  - `docs/roadmap/03-roadmap-to-100.md`
+  - `docs/roadmap/05-work-log.md`
+  - `docs/roadmap/06-debt-register.md`
+  - `PROJECT_STATUS.md`
+  - `docs/HANDOFF.md`
+  - `docs/READINESS_REPORT.md`
+  - `docs/roadmap/UNIFIED_DEBT_REGISTER.md`
+
 ### [2026-12-05] — WL-681 — **حزمةُ قرارِ المالكِ والمراجعِ الموحَّدة (‏`XUUX — OWNER & REVIEWER DECISION PACKAGE`): 8 مشكلاتٍ جذريّة، و17 ديناً غيرَ `D` و6 فجوات، و10 قراراتٍ للمالكِ وقرارٌ للمراجعِ و3 مشتركة، وبصماتُ الحزمِ المحميّةِ مقيسةٌ على `28615b5b`؛ لا تغييرَ محميّاً ولا إذن. `RISK-0054 = NO-GO`**
 
 - **المنفِّذ:** Perplexity Computer (‏Claude Opus 5.5) بتوجيهِ المالكِ في 2026-12-05 14:15 +03 («الوكيل يقدم التحليل والخيارات والتوصية، أما القرار النهائي فيعود إلى المالك والمراجع»).
@@ -15662,7 +15702,8 @@ npm run validate                             # 1850 اختباراً · 1729 ن�
   - `node --test tests/persistence/data-preservation.test.mjs` على PostgreSQL 17.11 محلّيّ ⇒ **9/9 ✅**.
   - `npm run validate` بعدَ التعديل **وبـ`DATABASE_URL` مُعلَنٍ على PostgreSQL 17.11 محلّيٍّ مُهاجَرٍ إلى النسخة 20** ⇒ كلُّ البواباتِ خضراءُ و**`tests 1570 / pass 1536 / fail 0 / skipped 34`** — والتخطّياتُ 34 لا 121 لأنّ اختباراتِ التخزينِ جرت **حيّةً** ومنها المجموعةُ الجديدة. و**الملفاتُ الجديدةُ أُدرِجت في Git قبلَ تشغيلِ البوابات** — درسُ `WL-110` مُطبَّقاً لا مُعاداً، وقد أمسكَ التحقّقُ بذلك ثلاثةَ عيوبٍ حقيقيةٍ في هذه الدفعةِ نفسِها: أخطاءَ أنواعٍ في `tsc`، وتنسيقاً، و**مخالفةَ `guard:authorization` (R2)**: كانت مدوَّنةُ الزرعِ تذكرُ اسمَ فعلٍ محكومٍ (`enact-law`) نصّاً في صفٍّ تمثيليٍّ داخلَ `src/`. **صُحِّحَ باسمٍ محايدٍ لا بإضعافِ الحاجزِ ولا باستثناءٍ له** — البرهانُ لا يتعلّقُ باسمِ الفعلِ بحال.
   - `docs/ROOT_OF_TRUST.md`: عددُ ملفاتِ الاختبارِ من 152 إلى **153** (الملفُّ الجديد)، مُشتقّاً من `git ls-files tests` لا من الذاكرة.
-  - `docs/READINESS_REPORT.md` أُعيدَ توليدُه بـ`npm run readiness:report` لأنّ `guard:readiness` يقايسُه بايتاً ببايت. **تحديثُ توليدٍ لا رفعُ درجة: لا G11 ولا إطلاقٌ ولا 100%.**
+  - `docs/READINESS_REPORT.md`
+  - `docs/roadmap/UNIFIED_DEBT_REGISTER.md` أُعيدَ توليدُه بـ`npm run readiness:report` لأنّ `guard:readiness` يقايسُه بايتاً ببايت. **تحديثُ توليدٍ لا رفعُ درجة: لا G11 ولا إطلاقٌ ولا 100%.**
 - **الملفات المتأثرة:** جديدٌ: `src/persistence/seed-corpus.mjs`، `src/persistence/data-snapshot.mjs`، `src/persistence/data-preservation.mjs`، `scripts/verify-data-preservation.mjs`، `tests/persistence/data-preservation.test.mjs`، `docs/changes/2026-09-10-data-preservation-proof.md`. مُعدَّلٌ: `package.json` (أمرُ `verify:data`)، `docs/PERSISTENCE.md` (قسمٌ `4.2`)، `docs/ROOT_OF_TRUST.md` (رقمٌ واحد)، `docs/READINESS_REPORT.md` (مُعادُ التوليدِ بأمرِه)، `docs/roadmap/05-work-log.md` (هذه المُدخلة). **لم تُلمَسْ هجرةٌ واحدةٌ ولا مخطَّطٌ ولا `src/persistence/db.mjs` ولا `migrator.mjs` ولا `reversibility.mjs`.**
 - **ما لم يتم ولماذا:**
   1. **الهجرةُ `0001` خارجَ فحصِ حفظِ البيانات**، ولا يُدَّعى خلافُ ذلك: لا بياناتِ قبلَ المخطَّطِ الأوّل، وتراجعُها `DROP SCHEMA state CASCADE` — **إتلافٌ مقصودٌ مُعلَنٌ في رأسِ ملفِّه**. فالمفحوصُ 19 من 20، والفارقُ مذكورٌ في التقريرِ ويحرسُه اختبار.
@@ -15701,7 +15742,8 @@ npm run validate                             # 1850 اختباراً · 1729 ن�
   - `docs/changes/2026-09-10-migration-reversibility-proof.md` — تقريرٌ آليٌّ فيه: الخادمُ `PostgreSQL 17.6 on aarch64-unknown-linux-gnu, compiled by gcc (GCC) 15.2.0, 64-bit`، القاعدةُ المعزولةُ `state_verify_fa03f9e8`، البدءُ `2026-09-10T07:46:13.272Z`، المدّةُ `256983ms`، والحكمُ **20/20 ✅** بأحكامِها الأربعةِ وأزمنةِ `up`/`down` وبصماتِ الصورِ الثلاثِ لكلِّ هجرة. وسلسلةُ البصماتِ مُتّسقةٌ ذاتياً: «بصمةُ بعدَ up» لكلِّ صفٍّ هي «بصمةُ قبل» للصفِّ التالي، و«بصمةُ بعدَ down» تُطابقُ «بصمةَ قبل» في الصفِّ نفسِه.
   - **اختباراتُ التخزينِ كاملةً على القاعدةِ الحيّة:** `node --test tests/persistence/*.test.mjs` ⇒ **94 اختباراً، 91 ناجحاً و3 مُخفِقةً** في التشغيلةِ الأولى، وإخفاقاتُها الثلاثةُ **كلُّها** في `backup-restore.test.mjs` برمزٍ واحدٍ صريح: `[BACKUP_TOOL_UNUSABLE] لم توجد الأداة pg_dump`. بعدَ تثبيتِ `postgresql-client-17` (`pg_dump 17.11`) أُعيدَ تشغيلُ الملفِّ وحدَه ⇒ **3/3 ✅**. فالمجموعُ **94/94 على PostgreSQL حيّ**، والإخفاقُ كان **نقصَ أداةٍ في بيئةِ التشغيل** لا عيباً في المستودع.
   - `npm run validate` بعدَ التعديل ⇒ **كلُّ البواباتِ خضراءُ، و`tests 1554 / pass 1433 / fail 0 / skipped 121`**. والـ121 متخطّاةٌ هي المشروطةُ بـ`DATABASE_URL` — ومنها المجموعةُ الجديدةُ `انعكاسُ الهجرات` — وقد شُغّلت حيّةً ونجحت كما في البندِ السابق. **وتخطٍّ معلَنٌ ليسَ نجاحاً: الحكمُ المستقلُّ على هذه الـ121 هو CI حيثُ القاعدةُ مُعلَنة.**
-  - `docs/READINESS_REPORT.md` أُعيدَ توليدُه بـ`npm run readiness:report` لأنّ `guard:readiness` رفضَ انزياحَه بايتاً ببايتٍ بعدَ إضافةِ هذه المُدخلة (117 بنداً، 111 بدليل، 6 مؤجَّلةٌ تأجيلاً مُصرَّحاً، 0 بلا تغطية). **وهذا تحديثُ توليدٍ لا رفعُ درجة: لا G11 ولا إطلاقٌ ولا 100%.**
+  - `docs/READINESS_REPORT.md`
+  - `docs/roadmap/UNIFIED_DEBT_REGISTER.md` أُعيدَ توليدُه بـ`npm run readiness:report` لأنّ `guard:readiness` رفضَ انزياحَه بايتاً ببايتٍ بعدَ إضافةِ هذه المُدخلة (117 بنداً، 111 بدليل، 6 مؤجَّلةٌ تأجيلاً مُصرَّحاً، 0 بلا تغطية). **وهذا تحديثُ توليدٍ لا رفعُ درجة: لا G11 ولا إطلاقٌ ولا 100%.**
 - **الملفات المتأثرة:** جديدٌ: `src/persistence/catalog.mjs`، `src/persistence/reversibility.mjs`، `scripts/verify-migrations.mjs`، `tests/persistence/migration-reversibility.test.mjs`، `docs/changes/2026-09-10-migration-reversibility-proof.md`. مُعدَّلٌ: `tests/helpers/pg.mjs` (إعادةُ تصديرٍ بدلَ تعريفٍ ثانٍ)، `package.json` (أمرُ `verify:migrations`)، `docs/PERSISTENCE.md` (قسمٌ `4.1`)، `docs/READINESS_REPORT.md` (مُعادُ التوليدِ بأمرِه)، `docs/roadmap/05-work-log.md` (هذه المُدخلة). **لم تُلمَسْ هجرةٌ واحدةٌ ولا مخطَّطٌ ولا `src/persistence/db.mjs` ولا `src/persistence/migrator.mjs`.**
 - **الـ commit:** `4376ab72` على `main` (`feat(persistence): برهانُ انعكاسِ كلِّ هجرةٍ على حدة على PostgreSQL حيّ (WL-109)`)، مدفوعٌ فوقَ `66feb6cc`. **حقلُ البصمةِ أُكمِلَ في دفعةٍ تالية لأنّ البصمةَ لا توجدُ قبلَ الالتزامِ نفسِه — إكمالُ حقلٍ لا تصحيحُ ادّعاء.** وحكمُ CI يُقرأُ من المستودعِ لا يُدَّعى هنا.
 - **ما لم يتم ولماذا:**

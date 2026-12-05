@@ -91,6 +91,7 @@
     "recovery:drill": "node scripts/recovery-drill.mjs",
     "chaos:drill": "node scripts/chaos-drill.mjs",
     "emergency:drill": "node scripts/emergency-drill.mjs",
+    "incident:drill": "node scripts/incident-drill.mjs",
     "api:contract": "node scripts/api-contract.mjs",
     "readiness:report": "node scripts/readiness-report.mjs --write",
     "guard:status-freshness": "node scripts/guard-status-freshness.mjs",
