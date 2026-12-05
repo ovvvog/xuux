@@ -12,6 +12,7 @@
   6. **الطفرات** (‏كلٌّ ثمّ أُعيدَ الملفُّ وقيسَت بصمتُه): قبولُ وصلٍ ثانٍ ⇒ يسقطُ 1؛ البابُ لا يصِلُ الديوان ⇒ يسقطُ 1؛ الإغلاقُ بلا فكِّ ربط ⇒ يسقطُ 1؛ حذفُ فحصِ الشكل ⇒ يسقطُ 1؛ حذفُ تعيينِ حالةِ `CONSOLE_GATEWAY_ATTACHED` ⇒ يسقطُ 2؛ حذفُ علَمِ `live` ⇒ يسقطُ 1 (‏بالاختبارِ الجديد). وحذفُ فحصِ الهويّةِ وحدَه نجا — مكافئٌ لأنّ علَمَ `live` يحرسُ الحالةَ نفسَها، ومعلَنٌ لا مخفيّ.
   7. **الترقيم:** `WL-685`/`WL-686`/`WL-687` محجوزةٌ لطلباتٍ مفتوحة (‏#695/#692/#696) فأُعلِنَت فجواتٍ تُحذَفُ عندَ دمجِها (‏سابقةُ `WL-529`). والعدّادُ 313 ⇒ 315 في `docs/ROOT_OF_TRUST.md`.
   8. **التصنيفُ صارَ قديماً بالوصل:** بعدَ وصلِ البابِ صارت `door` مبلوغةً من `scripts/production-entry.mjs`، فرسبَ `tests/tooling/unmounted-libraries.test.mjs` (‏①③ «تصنيفٌ قديم» في التحقّقِ قبلَ الدفع) كما صُمِّم. فحُذِفَ صفُّ `door` من `config/unmounted-libraries.yaml` (‏لا تخفيفاً للاختبار؛ التصنيفُ صارَ كاذباً)، وصُحِّحَ وصفُ `LIVE-81` في §8 من «ستّ» إلى «خمس». و`LIVE-81` باقٍ مفتوحاً.
+  9. **المراجعةُ الأمنيّةُ المستقلّة** (‏وكيلٌ غيرُ المنفِّذ؛ ليست موافقةً بشريّة) على `f457d492`: موافقةٌ بشروط — `docs/reviews/WL-688/security.md`. البصماتُ السبعُ مطابقة، و89/89، والحرّاسُ ناجحة، ولا مسارَ يفشلُ مفتوحاً. عولِجَ P-1 بتسميةِ `config/unmounted-libraries.yaml` هنا، وM-1 باختبارِ العمليّةِ `tests/door/production-entry-factor-secrets.test.mjs` (‏4/4؛ طفراتُ M9 وM10 وM11 تسقطُ 1 و1 و2، وأُعيدَ الملفُّ وبصمتُه `361912d0`؛ والعدّادُ 315 ⇒ 316 في `docs/ROOT_OF_TRUST.md`)، وL-1/L-2 شرطانِ مسجَّلانِ في صفِّ `LIVE-80` للفرقِ المعتمدِ التالي. واسمُ الخريطةِ في الحارسِ `WL688_OWNER_AUTHORIZED` بمحتوى نصِّ المالكِ `WL681_OWNER_AUTHORIZED` حرفاً.
 - **الدليل:**
   - `npm run typecheck` ⇒ 0، `npm run lint` ⇒ 0؛ و`guard:console` و`guard:transport` و`guard:api` ⇒ 0.
   - `tests/door` و`tests/console` و`tests/transport` و`tests/authn/factor-secrets-credential-dir*` و`wl-673-reader-floor-publish` ⇒ 86/86. والجديدانِ 3/3 و3/3. و`tpm-ceremony-guard` ⇒ 4 نجاح و4 تخطٍّ بيئيٌّ قائم (‏swtpm). والمجموعةُ الكاملةُ على CI.
@@ -33,6 +34,9 @@
   - `tests/console/console-attach-gateway.test.mjs`
   - `tests/production/live-80-credential-dir-criterion.test.mjs`
   - `tests/sim/tpm-ceremony-guard.test.mjs`
+  - `tests/door/production-entry-factor-secrets.test.mjs`
+  - `config/unmounted-libraries.yaml`
+  - `docs/reviews/WL-688/security.md`
   - `config/work-log-ids.yaml`
   - `docs/audit/work-log-id-map.md`
   - `docs/ROOT_OF_TRUST.md`
