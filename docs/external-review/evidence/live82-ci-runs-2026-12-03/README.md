@@ -88,20 +88,27 @@
 - **زمنُ الوظيفة (‏ملاحظةُ خطر):** 36.4–55.8 د، والوسيطُ 44.2 د. التشغيلُ 2 بلغَ 55.8 د من سقفِ 60، فهامشُ السقفِ في أبطأِ مُشغِّلٍ نحوُ 7%. هذا خارجَ معيارِ `LIVE-82`، لكنّه خطرُ إلغاءٍ قائمٌ مُعلَن.
 - **حدٌّ مُعلَن:** الرأسُ المقيسُ `ccf5e0f9` لا يحوي إصلاحَي #686 (‏`WL-675`) و#687 (‏`WL-676`)، فالعشرُ تقيسُ الشجرةَ المدموجةَ كما هي لا تلك الإصلاحات.
 
-## السلسلةُ الرابعة — على الرأسِ الحاوي الإصلاحين (‏`8fd7a000`)، بقرارِ المالكِ في 2026-12-04 13:43 (‏جارية)
-
-**لماذا تُعادُ السلسلة:**
-
-- المعيارُ المكتوبُ لا يسمّي شجرة.
-- لكنّ قرارَ المالكِ أن يبقى `LIVE-82` ‏B «حتّى استكمالِ التحقّقِ على الرأسِ الذي يحتوي الإصلاحين».
-- والسلسلةُ الثالثةُ على `ccf5e0f9` لا تحويهما، فتُعادُ العشرُ كاملةً على `8fd7a000`.
-- التشغيلُ 1 هو دفعُ دمجِ #688. والإلغاءُ والرسوبُ يُصفِّرانِ العدّ، ولا إعادةَ لتشغيلٍ ليخضرّ.
+## السلسلةُ الرابعة — عشرٌ خضراءُ متتاليةٌ على الرأسِ النهائيّ `8fd7a000` (‏`WL-680`، دليلٌ إضافيٌّ لا بديل)
 
 | # | التشغيل | الحدث | الرأس | النتيجة | `backup-restore.test.mjs` | الأربعةُ المقسومة (‏اختبارات/مجموعُ الزمن) | العائلة | SUP-06 | الحكم |
 |---|---|---|---|---|---|---|---|---|---|
 | 1 | [47334867236](https://github.com/ovvvog/xuux/actions/runs/47334867236) | push | `8fd7a000` | success | 54.2 ث / 240 (‏هامش 77.4%) | backup-staging 22/44.9 ث · restore-fence-guard 10/19.5 ث · backup-content-digest 18/27.3 ث · backup-digest-coverage 12/33 ث | 62/62 | ✓✓ | أخضر |
+| 2 | [47341340931](https://github.com/ovvvog/xuux/actions/runs/47341340931) | workflow_dispatch | `8fd7a000` | success | 79.5 ث / 240 (‏هامش 66.9%) | backup-staging 22/65.2 ث · restore-fence-guard 10/26.8 ث · backup-content-digest 18/39.7 ث · backup-digest-coverage 12/46.7 ث | 62/62 | ✓✓ | أخضر |
+| 3 | [47350372849](https://github.com/ovvvog/xuux/actions/runs/47350372849) | workflow_dispatch | `8fd7a000` | success | 82.6 ث / 240 (‏هامش 65.6%) | backup-staging 22/66.6 ث · restore-fence-guard 10/27.7 ث · backup-content-digest 18/40.4 ث · backup-digest-coverage 12/47.5 ث | 62/62 | ✓✓ | أخضر |
+| 4 | [47360211976](https://github.com/ovvvog/xuux/actions/runs/47360211976) | workflow_dispatch | `8fd7a000` | success | 51.3 ث / 240 (‏هامش 78.6%) | backup-staging 22/43.6 ث · restore-fence-guard 10/18.1 ث · backup-content-digest 18/27 ث · backup-digest-coverage 12/32.3 ث | 62/62 | ✓✓ | أخضر |
+| 5 | [47367417095](https://github.com/ovvvog/xuux/actions/runs/47367417095) | workflow_dispatch | `8fd7a000` | success | 79.8 ث / 240 (‏هامش 66.8%) | backup-staging 22/67.8 ث · restore-fence-guard 10/26.7 ث · backup-content-digest 18/41.5 ث · backup-digest-coverage 12/48.4 ث | 62/62 | ✓✓ | أخضر |
+| 6 | [47377834906](https://github.com/ovvvog/xuux/actions/runs/47377834906) | workflow_dispatch | `8fd7a000` | success | 42.1 ث / 240 (‏هامش 82.5%) | backup-staging 22/33.6 ث · restore-fence-guard 10/13.5 ث · backup-content-digest 18/21.4 ث · backup-digest-coverage 12/24.7 ث | 62/62 | ✓✓ | أخضر |
+| 7 | [47384706965](https://github.com/ovvvog/xuux/actions/runs/47384706965) | workflow_dispatch | `8fd7a000` | success | 83.2 ث / 240 (‏هامش 65.3%) | backup-staging 22/65.5 ث · restore-fence-guard 10/27.9 ث · backup-content-digest 18/39.9 ث · backup-digest-coverage 12/46.7 ث | 62/62 | ✓✓ | أخضر |
+| 8 | [47394641921](https://github.com/ovvvog/xuux/actions/runs/47394641921) | workflow_dispatch | `8fd7a000` | success | 51.3 ث / 240 (‏هامش 78.6%) | backup-staging 22/42.4 ث · restore-fence-guard 10/17.4 ث · backup-content-digest 18/26.4 ث · backup-digest-coverage 12/30.7 ث | 62/62 | ✓✓ | أخضر |
+| 9 | [47401474727](https://github.com/ovvvog/xuux/actions/runs/47401474727) | workflow_dispatch | `8fd7a000` | success | 57.5 ث / 240 (‏هامش 76%) | backup-staging 22/41.9 ث · restore-fence-guard 10/18.6 ث · backup-content-digest 18/26.1 ث · backup-digest-coverage 12/30.5 ث | 62/62 | ✓✓ | أخضر |
+| 10 | [47408581934](https://github.com/ovvvog/xuux/actions/runs/47408581934) | workflow_dispatch | `8fd7a000` | success | 59.7 ث / 240 (‏هامش 75.1%) | backup-staging 22/47.9 ث · restore-fence-guard 10/20 ث · backup-content-digest 18/29.9 ث · backup-digest-coverage 12/33.5 ث | 62/62 | ✓✓ | أخضر |
 
-**تحقّقُ التشغيلِ 1 من قطعِه الأثريّة (‏`ci-tests-tap` و`tpm-sim-tap`):**
+- الرأسُ `8fd7a000` هو رأسُ فرعِ التكاملِ بعدَ دمجِ #686 (‏`5156523a`) ثمّ #687 (‏`8cf3b970`) ثمّ #688 (‏`8fd7a000`)، فيحوي `WL-675` و`WL-676`. الأوّلُ `push` الدمج، والتسعةُ `workflow_dispatch`، وكلُّها المحاولةُ 1 بلا إعادة. لا تشغيلَ آخرَ على الفرعِ بينَ 12:30 و20:10 (‏UTC، 2026-12-04)، فلا إلغاءَ ولا رسوبَ مستثنى.
+- أبطأُ `backup-restore` ‏83.2 ث من 240 (‏هامش 65.3%)، وأكبرُ مجموعٍ في الأربعةِ 67.8 ث، والعائلةُ 62/62 وSUP-06 ✓✓ في العشر.
+- زمنُ وظيفةِ «فحص الجودة الكامل» 36.6–55.5 د من سقفِ 60 (‏لم يُرفَع).
+- **قيدٌ صريح:** معيارُ إغلاقِ `LIVE-82` مستوفى بالسلسلةِ الثالثةِ على `ccf5e0f9`، وذلك الرأسُ **لا يحوي** `WL-675` ولا `WL-676`؛ فلا يُدَّعى أنّهما اجتازا تلك السلسلة. هذه السلسلةُ الرابعةُ قياسٌ منفصلٌ على شجرةٍ تحويهما.
+
+**تحقّقُ التشغيلِ 1 من قطعِه الأثريّة (‏`WL-679`):**
 
 - **`WL-675`:** اختبارُ «مهمّةٌ مؤجَّلةٌ لا تُترَك» ‏`ok`، بلا تخطّ.
 - **`WL-676`:** اختباراتُه الأربعةُ `ok` في `test:suite` وفي خطوةِ المحاكي معاً.
