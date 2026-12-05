@@ -62,7 +62,7 @@ export function bundleWithTestDestination() {
 /**
  * بوابةُ خروجٍ حقيقيّةٌ بناقلِ `https` الحقيقيّ، وربطُ مُوائمٍ جاهزٌ بها.
  *
- * @param {{ uri: string, destination?: string, registered?: boolean, transport?: ReturnType<typeof createHttpsEgressTransport>, actor?: import('../../src/policy/model.mjs').PolicyActor }} options
+ * @param {{ uri: string, caFile?: string, destination?: string, registered?: boolean, transport?: ReturnType<typeof createHttpsEgressTransport>, actor?: import('../../src/policy/model.mjs').PolicyActor }} options
  */
 export function egressBindingFor(options) {
   const destination = options.destination ?? TEST_EGRESS_DESTINATION;
@@ -104,6 +104,8 @@ export function egressBindingFor(options) {
               id: destination,
               uri: options.uri,
               purpose: 'مزوّدُ استدلالٍ للاختبار (‏مِقبسٌ محلّيّ)',
+              // جذرُ الثقةِ مربوطٌ بالجهةِ المسجَّلةِ لا بما يُعلِنُه المُنادي (‏S-5).
+              ...(options.caFile === undefined ? {} : { caFile: options.caFile }),
             },
           ],
     transport: async (record) => {

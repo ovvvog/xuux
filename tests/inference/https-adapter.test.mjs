@@ -120,7 +120,8 @@ function declarationFor(port, overrides = {}) {
     },
     env: { ...process.env, [KEY_ENV]: SECRET, [CA_ENV]: TRUSTED.caFile },
     // `WL-686`: لا مُوائمَ بلا بوابةِ خروجٍ حقيقيّة؛ والجهةُ المسجَّلةُ هي المِقبسُ المحلّيّ.
-    egress: egressBindingFor({ uri: `https://127.0.0.1:${port}/v1/infer` }).binding,
+    egress: egressBindingFor({ caFile: TRUSTED.caFile, uri: `https://127.0.0.1:${port}/v1/infer` })
+      .binding,
     ...overrides,
   });
 }
@@ -415,7 +416,10 @@ test('الاستدلالُ يمرُّ بالبوابةِ نفسِها إلى م�
     }),
   );
   try {
-    const egress = egressBindingFor({ uri: `https://127.0.0.1:${server.port}/v1/infer` });
+    const egress = egressBindingFor({
+      caFile: TRUSTED.caFile,
+      uri: `https://127.0.0.1:${server.port}/v1/infer`,
+    });
     const { gate, log, purpose } = await gateWithAdapter({
       execute: httpsExecutor(declarationFor(server.port, { egress: egress.binding })),
     });

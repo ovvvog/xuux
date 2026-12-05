@@ -48,6 +48,8 @@ export const ADAPTER_ERRORS = Object.freeze({
   //    رمزَ الرفضِ عقدٌ يُقرأُ من خارجِ الوحدةِ، ورمزٌ يُعلَنُ في كلِّ مُوائمٍ
   //    وحدَه يصيرُ رمزينِ لعَيبٍ واحدٍ.
   KEY_ABSENT: 'INFERENCE_ADAPTER_KEY_ABSENT',
+  // `WL-686`/S-7: مفتاحٌ بمحرفٍ خارجَ ASCII المرئيِّ لا يُرسَلُ (‏يكسرُ الترويسةَ أو يُحقَنُ فيها).
+  KEY_INVALID: 'INFERENCE_ADAPTER_KEY_INVALID',
   ENDPOINT_INSECURE: 'INFERENCE_ADAPTER_ENDPOINT_INSECURE',
   PROVIDER_REFUSED: 'INFERENCE_ADAPTER_PROVIDER_REFUSED',
   TRANSPORT_FAILED: 'INFERENCE_ADAPTER_TRANSPORT_FAILED',

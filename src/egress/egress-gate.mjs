@@ -89,6 +89,8 @@ export class EgressError extends Error {
  * @property {string} id معرّف الجهة كما تقرؤه السياسة في `context.destination`.
  * @property {string} uri العنوان المعلَن للجهة.
  * @property {string} purpose الغرض المعلَن؛ يُسجَّل مع كل نقل.
+ * @property {string} [caFile] **مسارُ** جهةِ الإصدارِ الموثوقةِ لهذه الجهة (‏`WL-686`/S-5): جذرُ الثقةِ
+ *   مربوطٌ بالجهةِ المسجَّلةِ لا يختارُه المُنادي.
  */
 
 /**
@@ -105,6 +107,22 @@ export class EgressError extends Error {
  */
 
 export class EgressGate {
+  /** علامةٌ خاصّةٌ لا تُزوَّر (‏`WL-686`/S-1): `Object.create(EgressGate.prototype)` لا يحملُها. */
+  #genuine = true;
+
+  /** @type {Map<string, EgressDestination>} سجلُّ الجهاتِ — خاصٌّ لا يُعادُ توجيهُه بعدَ البناء. */
+  #destinations = new Map();
+
+  /**
+   * هل هذا الكائنُ بوابةٌ بنتْها هذه الوحدةُ فعلاً؟ (‏`WL-686`/S-1). `instanceof` يقرأُ سلسلةَ النموذجِ
+   * وحدَها فيَعبُرُه كائنٌ مُحاكٍ؛ والعلامةُ الخاصّةُ لا يحملُها إلا ما مرَّ بالمُنشئ.
+   * @param {unknown} candidate
+   * @returns {candidate is EgressGate}
+   */
+  static isGenuine(candidate) {
+    return typeof candidate === 'object' && candidate !== null && #genuine in candidate;
+  }
+
   /**
    * @param {{ enforcementPoint?: import('../policy/enforcement-point.mjs').EnforcementPoint, log?: { append: (type: string, actor: string, payload: object) => unknown }, transport?: (record: { destination: EgressDestination, bytes: number, payload: string | Uint8Array, envelope?: Record<string, unknown> }) => Promise<unknown>, destinations?: readonly EgressDestination[], quarantine?: import('../governance/quarantine.mjs').QuarantineReporter | null, classifier?: EgressClassifier | null, lattice?: import('../data/classification.mjs').ClassificationLattice, env?: NodeJS.ProcessEnv, callsPerWindow?: number, windowMs?: number, maxPayloadBytes?: number, now?: () => Date }} [deps]
    */
@@ -149,11 +167,14 @@ export class EgressGate {
     this.windowMs = windowMs;
     this.maxPayloadBytes = maxPayloadBytes;
     this.now = now ?? (() => new Date());
-    /** @type {Map<string, EgressDestination>} */
-    this.destinations = new Map();
-    for (const destination of destinations) this.destinations.set(destination.id, destination);
+    for (const destination of destinations) {
+      // نسخةٌ مجمَّدةٌ لا مرجعُ المُنادي: تعديلُ القائمةِ بعدَ البناءِ لا يُعيدُ توجيهَ جهةٍ مأذونة.
+      this.#destinations.set(destination.id, Object.freeze({ ...destination }));
+    }
     /** @type {Map<string, number[]>} أوقات المحاولات لكل فاعل داخل النافذة */
     this.attempts = new Map();
+    // S-1 (‏`WL-686`): لا ناقلَ ولا نقطةَ تفويضٍ ولا سجلَّ يُستبدَلُ بعدَ البناء، ولا `send` خاصٌّ يُلصَقُ بالنسخة.
+    Object.freeze(this);
   }
 
   /**
@@ -164,7 +185,17 @@ export class EgressGate {
    * @returns {string | undefined}
    */
   destinationUri(id) {
-    return this.destinations.get(id)?.uri;
+    return this.#destinations.get(id)?.uri;
+  }
+
+  /**
+   * جذرُ الثقةِ المربوطُ بجهةٍ مسجَّلةٍ للقراءةِ وحدَها (‏`WL-686`/S-5): يُتيحُ للمُنادي أن يرفضَ ظرفاً يُعلِنُ
+   * جهةَ إصدارٍ غيرَ المربوطةِ **قبلَ** التفويض، كما يفعلُ بالعنوان. والناقلُ يرفضُه كذلك دفاعاً ثانياً.
+   * @param {string} id
+   * @returns {string | undefined}
+   */
+  destinationCaFile(id) {
+    return this.#destinations.get(id)?.caFile;
   }
 
   /**
@@ -285,7 +316,7 @@ export class EgressGate {
     const bytes = EgressGate.sizeOf(request.payload) + EgressGate.envelopeSizeOf(request.envelope);
     const facts = { actorId, destination: request.destination, bytes, classification: claimed };
 
-    const destination = this.destinations.get(request.destination);
+    const destination = this.#destinations.get(request.destination);
     if (destination === undefined) {
       throw await this.#refuse(
         EGRESS_ERRORS.DESTINATION_UNKNOWN,
@@ -388,6 +419,10 @@ export class EgressGate {
     return { bytes, destination: destination.id, policyId: decision.policyId, result };
   }
 }
+
+// S-1 (‏`WL-686`): لا يُستبدَلُ `send` ولا `isGenuine` على النموذجِ أو الصنفِ بعدَ التحميل.
+Object.freeze(EgressGate.prototype);
+Object.freeze(EgressGate);
 
 /**
  * ينشئ بوابة الخروج.

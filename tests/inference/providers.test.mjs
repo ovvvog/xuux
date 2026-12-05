@@ -136,7 +136,11 @@ test('الوثيقةُ النافذةُ في `config/` تُقرأُ وتمرُّ
   for (const entry of document.providers) {
     // `WL-686`: لا مُوائمَ بلا بوابةِ خروج. والبوابةُ هنا تُبنى ولا تُنادى: جهتُها عنوانُ
     // الإعلانِ في بوابةِ اختبارٍ، لا جهةٌ مسجَّلةٌ في الدولة (‏م7 للمالك).
-    const egress = egressBindingFor({ uri: entry.endpoint, destination: entry.id });
+    const egress = egressBindingFor({
+      caFile: TRUSTED.caFile,
+      uri: entry.endpoint,
+      destination: entry.id,
+    });
     const adapter = createDeclaredHttpsAdapter({
       id: entry.id,
       env: { [KEY_ENV]: SECRET },
@@ -293,7 +297,10 @@ test('مزوّدٌ مُعلَنٌ في وثيقةٍ يُنادى عبرَ الب
       id: 'adapter:probe',
       dir,
       env: { ...process.env, [KEY_ENV]: SECRET, [CA_ENV]: TRUSTED.caFile },
-      egress: egressBindingFor({ uri: `https://127.0.0.1:${server.port}/v1/infer` }).binding,
+      egress: egressBindingFor({
+        caFile: TRUSTED.caFile,
+        uri: `https://127.0.0.1:${server.port}/v1/infer`,
+      }).binding,
     });
     const { gate, log, purpose, model } = await gateWithAdapter({ execute });
     const answer = await gate.infer({

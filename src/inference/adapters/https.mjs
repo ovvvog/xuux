@@ -91,6 +91,22 @@ function refuse(code, message, detail = {}) {
 }
 
 /**
+ * ترويساتٌ لا تُعلَنُ ثابتةً (‏`WL-686`/S-3)، ومثلُها كلُّ `proxy-*`. تُطابِقُ قائمةَ ناقلِ الخروجِ
+ * (‏`EGRESS_HTTPS_FORBIDDEN_HEADERS`) ولا تُستورَدُ منه: الحاجزُ `I13` يمنعُ استيرادَ الناقلِ هنا.
+ */
+const FORBIDDEN_STATIC_HEADERS = Object.freeze([
+  'host',
+  'content-length',
+  'transfer-encoding',
+  'connection',
+  'upgrade',
+  'te',
+  'trailer',
+  'keep-alive',
+  'expect',
+]);
+
+/**
  * حجبُ المفتاحِ من نصٍّ يُخرَجُ. **لا يُستثنى منه نصٌّ**: رسالةُ المزوّدِ قد
  * تُعيدُ ما أُرسِلَ إليها، ورسالةُ خطأِ مِقبسٍ قد تحمِلُ العنوانَ بكاملِه.
  *
@@ -256,6 +272,16 @@ export function createHttpsAdapter(options) {
         { header: key },
       );
     }
+    // `WL-686`/S-3: ما يُغيِّرُ المضيفَ أو هويّةَ TLS أو تأطيرَ الطلبِ لا يُعلَنُ ثابتاً. وناقلُ الخروجِ
+    // يرفضُه كذلك (‏`EGRESS_HTTPS_HEADER_FORBIDDEN`) — وهذا رفضٌ مبكّرٌ عندَ الإعلانِ لا بديلٌ عنه.
+    const lowered = key.toLowerCase();
+    if (FORBIDDEN_STATIC_HEADERS.includes(lowered) || lowered.startsWith('proxy-')) {
+      refuse(
+        ADAPTER_ERRORS.DECLARATION_INVALID,
+        `الترويسةُ الثابتةُ «${key}» محظورة: المضيفُ وهويّةُ TLS وتأطيرُ الطلبِ من الجهةِ المسجَّلةِ في بوابةِ الخروجِ وحدَها.`,
+        { header: key },
+      );
+    }
     if (key.toLowerCase() === 'authorization') {
       refuse(
         ADAPTER_ERRORS.SECRET_INLINE,
@@ -314,6 +340,13 @@ export function createHttpsAdapter(options) {
         );
       }
       const secret = key.trim();
+      if (!/^[\x21-\x7e]+$/u.test(secret)) {
+        refuse(
+          ADAPTER_ERRORS.KEY_INVALID,
+          `قيمةُ متغيّرِ البيئةِ «${apiKeyEnv}» فيها محرفٌ خارجَ ASCII المرئيّ؛ ولا يُرسَلُ مفتاحٌ يكسرُ الترويسة — والاسمُ وحدَه يُذكَرُ هنا، لا قيمتُه.`,
+          { apiKeyEnv, adapterId: declaration.id },
+        );
+      }
       /** @type {Record<string, unknown>} */
       const payload = {
         ...requestExtras,
@@ -414,7 +447,16 @@ export function createHttpsAdapter(options) {
  */
 function assertEgressBinding(candidate, adapterId) {
   const binding = /** @type {Partial<HttpsAdapterEgress> | null | undefined} */ (candidate);
-  if (binding === null || binding === undefined || !(binding.gate instanceof EgressGate)) {
+  // S-1 (‏`WL-686`): `instanceof` وحدَه يَعبُرُه `Object.create(EgressGate.prototype)` بـ`send` مُلصَق،
+  // وصنفٌ فرعيٌّ يُعيدُ تعريفَ `send`. فالمقبولُ نسخةٌ حقيقيّةٌ (‏العلامةُ الخاصّة) من الصنفِ نفسِه بلا `send` خاصّ.
+  const gate = binding?.gate;
+  if (
+    binding === null ||
+    binding === undefined ||
+    !EgressGate.isGenuine(gate) ||
+    Object.getPrototypeOf(gate) !== EgressGate.prototype ||
+    Object.hasOwn(gate, 'send')
+  ) {
     refuse(
       ADAPTER_ERRORS.EGRESS_GATE_REQUIRED,
       `مُوائمُ الشبكةِ «${adapterId}» يُبنى بلا بوابةِ خروجٍ حقيقيّة؛ ونداءُ مزوّدٍ لا يمرُّ بـ\`EgressGate\` خروجٌ بلا تصريحٍ ولا سجلّ (‏G6، \`M6.05\`).`,
@@ -464,6 +506,19 @@ async function sendThroughGate(egress, call) {
       ADAPTER_ERRORS.EGRESS_DESTINATION_MISMATCH,
       `الجهةُ المسجَّلةُ «${egress.destination}» عنوانُها غيرُ عنوانِ المزوّدِ «${call.provider}» المُعلَن؛ لا يُفوَّضُ خروجٌ إلى جهةٍ ثمّ يُنقَلُ إلى غيرِها.`,
       { adapterId: call.adapterId, destination: egress.destination },
+    );
+  }
+  // S-5 (‏`WL-686`): وجذرُ الثقةِ كذلك — مسارُ جهةِ الإصدارِ في الإعلانِ يطابقُ المربوطَ بالجهةِ المسجَّلةِ
+  // قبلَ التفويض؛ فإعدادٌ متنافرٌ لا يَخصِمُ حصّةً لخروجٍ سيرفضُه الناقل (‏`EGRESS_HTTPS_TRUST_MISMATCH`).
+  if (
+    registeredUri !== undefined &&
+    call.envelope.caFile !== undefined &&
+    egress.gate.destinationCaFile(egress.destination) !== call.envelope.caFile
+  ) {
+    throw new InferenceAdapterError(
+      ADAPTER_ERRORS.EGRESS_DESTINATION_MISMATCH,
+      `جهةُ الإصدارِ في إعلانِ المزوّدِ «${call.provider}» ليست المربوطةَ بالجهةِ المسجَّلةِ «${egress.destination}»؛ ولا يختارُ الإعلانُ مَن يُصدَّق.`,
+      { adapterId: call.adapterId, destination: egress.destination, field: 'caFile' },
     );
   }
   /** @type {{ result: unknown }} */
