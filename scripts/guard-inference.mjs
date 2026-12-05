@@ -261,6 +261,10 @@ if (httpsCode === '') {
   for (const [needle, why] of /** @type {Array<[string, string]>} */ ([
     ['egress.gate.send(', 'نداءُ المزوّدِ لا يمرُّ بـ`EgressGate.send` (‏`WL-686`، G6)'],
     [
+      'egress.gate.destinationUri(',
+      'مخالفةُ العنوانِ المسجَّلِ لا تُرفَضُ قبلَ التفويضِ فتُخصَمُ حصّةٌ لخروجٍ لن يقع (‏`WL-686`/L2)',
+    ],
+    [
       'instanceof EgressGate',
       'البوابةُ لا تُقاسُ بنوعِها، فكائنٌ مُحاكٍ بـ`send` يَعبُرُ (‏`WL-686`)',
     ],
@@ -731,6 +735,7 @@ const inferenceClosure = { size: 0 };
       ['DESTINATION_UNKNOWN', 'رفضُ جهةٍ غيرِ مسجَّلةٍ غيرُ مقيس'],
       ['NOT_AUTHORIZED', 'رفضُ جهةٍ أو فاعلٍ غيرِ مأذونٍ غيرُ مقيس'],
       ['DESTINATION_MISMATCH', 'رفضُ عنوانٍ يخالفُ المسجَّلَ غيرُ مقيس'],
+      ['debits.length, 0', 'غيابُ خصمِ الحصّةِ عندَ مخالفةِ العنوانِ غيرُ مقيس (‏L2)'],
       ["'egress.sent'", 'قيدُ الخروجِ في سجلِّه غيرُ مقيس'],
       ['IMPORT_SPECIFIER', 'الفحصُ البنيويُّ لإغلاقِ الاستيراداتِ غيرُ مقيس'],
     ])) {

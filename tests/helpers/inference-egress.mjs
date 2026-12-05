@@ -67,7 +67,23 @@ export function bundleWithTestDestination() {
 export function egressBindingFor(options) {
   const destination = options.destination ?? TEST_EGRESS_DESTINATION;
   const log = memoryLog();
+  /** دفترُ حصّةٍ مُسجِّلٌ (‏بديلُ اختبار): يُثبِتُ أيُّ خروجٍ خُصِمَ وأيُّه لم يُخصَم. */
+  /** @type {Array<{ subjectType: string, subjectId: string, resource: string, amount: number }>} */
+  const debits = [];
+  const quotaLedger = {
+    /** @param {{ subjectType: string, subjectId: string, resource: string, amount: number }} request */
+    async debit(request) {
+      debits.push(request);
+      return {
+        resource: request.resource,
+        consumed: request.amount,
+        limit: Number.MAX_SAFE_INTEGER,
+        remaining: Number.MAX_SAFE_INTEGER,
+      };
+    },
+  };
   const enforcementPoint = new EnforcementPoint({
+    quotaLedger,
     decisionPoint: createPolicyDecisionPoint({ bundle: bundleWithTestDestination() }),
     log: /** @type {import('../../src/root-of-trust/event-log.mjs').EventLog} */ (
       /** @type {unknown} */ (log)
@@ -101,6 +117,7 @@ export function egressBindingFor(options) {
     gate,
     log,
     transported,
+    debits,
     binding: { gate, actor: options.actor ?? minister(), destination },
   };
 }

@@ -162,6 +162,10 @@ test('النداءُ يمرُّ بالبوابة: ناقلُها ينقلُ إل
     const bodyBytes = Buffer.byteLength(/** @type {string} */ (server.calls[0]), 'utf8');
     assert.ok(Number(sent[0]?.payload['bytes']) > bodyBytes + SECRET.length);
     assert.ok(!JSON.stringify(egress.log.events).includes(SECRET), 'لا مفتاحَ في سجلِّ الخروج');
+    // ضابطٌ لقياسِ L2: الخروجُ المأذونُ يَخصِمُ `egress-bytes` بحجمِه المقيس — فغيابُ الخصمِ عندَ المخالفةِ ذو معنى.
+    assert.equal(egress.debits.length, 1, 'خروجٌ مأذونٌ يُخصَمُ من الحصّة');
+    assert.equal(egress.debits[0]?.resource, 'egress-bytes');
+    assert.equal(egress.debits[0]?.amount, Number(sent[0]?.payload['bytes']));
   } finally {
     await server.close();
   }
@@ -215,16 +219,25 @@ test('جهةٌ غيرُ مأذونةٍ تُرفَضُ قبلَ أن يرى ال�
         `${label}: الرفضُ مسجَّل`,
       );
     }
-    // عنوانٌ مسجَّلٌ يخالفُ عنوانَ الإعلان: لا يُفوَّضُ خروجٌ إلى جهةٍ ثمّ يُنقَلُ إلى غيرِها.
+    // عنوانٌ مسجَّلٌ يخالفُ عنوانَ الإعلان: لا يُفوَّضُ خروجٌ إلى جهةٍ ثمّ يُنقَلُ إلى غيرِها — ويُرفَضُ **قبلَ**
+    // التفويض (‏L2، `WL-686`): لا خصمَ حصّةٍ، ولا قرارَ سياسةٍ، ولا حدثَ خروجٍ، ولا نقل.
     const elsewhere = egressBindingFor({ uri: `https://127.0.0.1:${server.port}/other` });
     await assert.rejects(
       httpsExecutor(options(server.port, { egress: elsewhere.binding }))(CALL),
       (
         /** @type {Error & { code?: string, detail?: Record<string, unknown>, message: string }} */ error,
       ) =>
-        error.code === ADAPTER_ERRORS.TRANSPORT_FAILED &&
-        error.detail?.['egressCode'] === EGRESS_ERRORS.TRANSPORT_FAILED &&
-        error.message.includes(EGRESS_HTTPS_ERRORS.DESTINATION_MISMATCH),
+        error.code === ADAPTER_ERRORS.EGRESS_DESTINATION_MISMATCH &&
+        error.detail?.['destination'] === TEST_EGRESS_DESTINATION &&
+        !error.message.includes(SECRET),
+    );
+    assert.equal(elsewhere.debits.length, 0, 'لا خصمَ من الحصّةِ لخروجٍ لن يقع');
+    assert.equal(elsewhere.transported.length, 0, 'لا نقل');
+    assert.ok(
+      !elsewhere.log.events.some(
+        (event) => event.type.startsWith('egress.') || event.type.startsWith('policy.quota.'),
+      ),
+      'لا تفويضَ ولا خصمَ قبلَ رفضِ المخالفة',
     );
     assert.equal(server.calls.length, 0, 'المزوِّدُ لم يرَ نداءً واحداً');
   } finally {
@@ -250,6 +263,16 @@ test('ناقلُ الخروجِ لا ينقلُ بلا تعمية ولا بتر�
       envelope: { headers: { 'x-a': 'b\r\nx-injected: 1' } },
     }),
     withCode(EGRESS_HTTPS_ERRORS.ENVELOPE_INVALID),
+  );
+  // والناقلُ دفاعٌ ثانٍ: لو تُخطِّيَ فحصُ المُوائمِ فإنّه لا ينقلُ إلى غيرِ العنوانِ المسجَّل.
+  await assert.rejects(
+    transport({
+      destination: { id: 'd', uri: 'https://127.0.0.1:1/x', purpose: 'p' },
+      bytes: 1,
+      payload: 'x',
+      envelope: { expectedUri: 'https://127.0.0.1:1/other' },
+    }),
+    withCode(EGRESS_HTTPS_ERRORS.DESTINATION_MISMATCH),
   );
   assert.ok(EgressGate.envelopeSizeOf({ headers: { ab: 'cd' } }) === 4);
 });

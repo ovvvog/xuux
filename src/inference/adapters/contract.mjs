@@ -56,6 +56,7 @@ export const ADAPTER_ERRORS = Object.freeze({
   // ── `WL-686` (‏G6، `M6.05`): مُوائمُ الشبكةِ لا يخرجُ إلا عبرَ بوابةِ الخروج.
   EGRESS_GATE_REQUIRED: 'INFERENCE_ADAPTER_EGRESS_GATE_REQUIRED',
   EGRESS_REFUSED: 'INFERENCE_ADAPTER_EGRESS_REFUSED',
+  EGRESS_DESTINATION_MISMATCH: 'INFERENCE_ADAPTER_EGRESS_DESTINATION_MISMATCH',
 });
 
 /** خطأٌ مسمّىً لعقدِ المُوائمِ. */

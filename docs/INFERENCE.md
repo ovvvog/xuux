@@ -278,7 +278,7 @@
 
 1. **لا مُوائمَ بلا بوابة.** `createHttpsAdapter` يشترطُ `options.egress = { gate, actor, destination?,
    classification?, resourceId? }`، و`gate` نسخةٌ حقيقيّةٌ من `EgressGate` (‏`instanceof`، لا شبيهٌ بشكلِها)،
-   في الإنتاجِ (‏`XUUX_STATE_ENV=production`) وخارجَه سواءً؛ وغيابُها رفضٌ مسمّى
+   في الإنتاجِ (‏`STATE_ENV=production`) وخارجَه سواءً؛ وغيابُها رفضٌ مسمّى
    `INFERENCE_ADAPTER_EGRESS_GATE_REQUIRED` عندَ البناءِ لا عندَ النداء.
 2. **كلُّ نداءٍ `gate.send`.** الوجهةُ معرِّفٌ مسجَّلٌ في البوابةِ (‏افتراضُه معرِّفُ المزوِّد)، والسياسةُ تُقيَّمُ
    لكلِّ نداءٍ ويُسجَّلُ `egress.sent`/`egress.denied` في سجلِّ التدقيقِ؛ ورفضُ البوابةِ يصيرُ

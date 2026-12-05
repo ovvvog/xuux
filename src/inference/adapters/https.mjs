@@ -455,6 +455,17 @@ function assertEgressBinding(candidate, adapterId) {
  * @returns {Promise<{ status: number, text: string, overflow: boolean }>}
  */
 async function sendThroughGate(egress, call) {
+  // L2 (‏`WL-686`): عنوانٌ مسجَّلٌ يخالفُ عنوانَ الإعلانِ يُرفَضُ **قبلَ** `send` — أي قبلَ التفويضِ وخصمِ
+  // الحصّةِ واستهلاكِ التذكرة. والناقلُ يُعيدُ الفحصَ نفسَه دفاعاً ثانياً. والجهةُ غيرُ المسجَّلةِ تُترَكُ
+  // للبوابةِ (‏`EGRESS_DESTINATION_UNKNOWN` بسجلِّه).
+  const registeredUri = egress.gate.destinationUri(egress.destination);
+  if (registeredUri !== undefined && registeredUri !== call.envelope.expectedUri) {
+    throw new InferenceAdapterError(
+      ADAPTER_ERRORS.EGRESS_DESTINATION_MISMATCH,
+      `الجهةُ المسجَّلةُ «${egress.destination}» عنوانُها غيرُ عنوانِ المزوّدِ «${call.provider}» المُعلَن؛ لا يُفوَّضُ خروجٌ إلى جهةٍ ثمّ يُنقَلُ إلى غيرِها.`,
+      { adapterId: call.adapterId, destination: egress.destination },
+    );
+  }
   /** @type {{ result: unknown }} */
   let sent;
   try {
