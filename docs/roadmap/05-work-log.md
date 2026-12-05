@@ -6,7 +6,7 @@
 - **ما تم فعلاً:**
   1. `docs/decisions/WL-682-owner-sovereign-directive.md`: نصُّ الخياراتِ المعتمدةِ وما لا يعنيه الاعتماد، وقياسُ حمايةِ الفرعين، وتجهيزُ م7، وسياسةُ المراجعة، وقائمةُ المدخلاتِ التي لا تُختلَق.
   2. ADR 0007 §13: الموافقاتُ الخمسُ في §7 بعدَ ش1 (‏W-B)، والمراجعةُ المطلوبةُ مراجعةٌ تقنيّةٌ مستقلّةٌ موثَّقة لا موافقةٌ بشريّةٌ خارجيّة؛ والأدلّةُ على العتادِ باقيةٌ شرطاً، والمادة 11 وق4 لم تُمَسّا.
-  3. `docs/EXECUTION_MATRIX.md`: صفٌّ لكلِّ قرارٍ ودين بالحقولِ الأربعةَ عشرَ في التوجيه §30، وإحالةٌ إليها من `docs/CURRENT_STATE.md`.
+  3. `docs/EXECUTION_MATRIX.md`: صفٌّ لكلِّ قرارٍ ودين بالحقولِ الأربعةَ عشرَ في التوجيه §30 من رسالةِ المالك، وإحالةٌ إليها من `docs/CURRENT_STATE.md`.
   4. **قياسُ حمايةِ التكامل:** `200`، فحصٌ مطلوبٌ `فحص الجودة الكامل`، `enforce_admins`، لا دفعَ قسريّاً ولا حذف، **و`required_approving_review_count: 1`** خلافَ الخيار أ. لم يُغيَّرْ شيء؛ معروضٌ على المالك.
 - **غيرُ متأثِّرٍ:** `docs/roadmap/06-debt-register.md` — لا حالةَ دينٍ تغيّرت بهذه الدفعة.
 - **الملفات المتأثرة:**
@@ -15,10 +15,14 @@
   - `docs/EXECUTION_MATRIX.md`
   - `docs/adr/0007-tpm-nv-counter-freshness-anchor-design.md`
   - `docs/decisions/WL-682-owner-sovereign-directive.md`
+  - `docs/decisions/WL-682-annex-owner-text-excerpts.md`
+  - `docs/reviews/WL-682/sovereignty.md`
+  - `docs/reviews/WL-682/response.md`
   - `docs/roadmap/05-work-log.md`
   - `docs/HANDOFF.md`
 - **الـ commit:** على الفرع `wl-682-governance-execution-matrix`.
 - **الدليل:** `gh api repos/ovvvog/xuux/branches/wl-532-533-integration/protection` و`…/main/protection` (‏2026-12-05)؛ `npm run guard:project-state` و`guard:work-log-ids` و`guard:status-freshness` و`guard:doc-counts` محلّيّاً؛ وCI الكامل على الطلب.
+- **المراجعةُ المستقلّة:** مراجعُ السيادةِ (‏وكيلٌ غيرُ المنفِّذ) طلبَ تغييراتٍ على `b6630569` (‏4 متوسّطة، 4 منخفضة)؛ عولِجَت كلُّها في هذه الدفعة (‏`docs/reviews/WL-682/response.md`)، ومنها ملحقُ مقتطفاتِ نصِّ المالكِ الحرفيّة وحصرُ ADR 0007 §13.2. والمراجعةُ تقنيّةٌ لا موافقةٌ بشريّة.
 - **ما لم يتم ولماذا:** لا دينَ أُغلِق (‏الاعتمادُ ليس تنفيذاً). `M0.06` لم يُسجَّل — إقرارٌ مباشرٌ للمالك (‏§4). حمايةُ التكامل لم تُعدَّل بلا إذنٍ بالفعل.
 - **الأثر على المسارات الأخرى:** يحدّدُ المرجعيّةَ لـ`WL-683`…`WL-688` ولمراجعيها.
 
