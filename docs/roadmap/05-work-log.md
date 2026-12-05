@@ -123,8 +123,6 @@
   - `docs/roadmap/05-work-log.md`
   - `docs/roadmap/06-debt-register.md`
   - `docs/roadmap/UNIFIED_DEBT_REGISTER.md`
-  - `docs/audit/work-log-id-map.md`
-  - `docs/ROOT_OF_TRUST.md`
   - `PROJECT_STATUS.md`
   - `docs/HANDOFF.md`
   - `docs/decisions/WL-679-ci-job-duration-margin.md`
@@ -15706,10 +15704,7 @@ npm run validate                             # 1850 اختباراً · 1729 ن�
   - `node --test tests/persistence/data-preservation.test.mjs` على PostgreSQL 17.11 محلّيّ ⇒ **9/9 ✅**.
   - `npm run validate` بعدَ التعديل **وبـ`DATABASE_URL` مُعلَنٍ على PostgreSQL 17.11 محلّيٍّ مُهاجَرٍ إلى النسخة 20** ⇒ كلُّ البواباتِ خضراءُ و**`tests 1570 / pass 1536 / fail 0 / skipped 34`** — والتخطّياتُ 34 لا 121 لأنّ اختباراتِ التخزينِ جرت **حيّةً** ومنها المجموعةُ الجديدة. و**الملفاتُ الجديدةُ أُدرِجت في Git قبلَ تشغيلِ البوابات** — درسُ `WL-110` مُطبَّقاً لا مُعاداً، وقد أمسكَ التحقّقُ بذلك ثلاثةَ عيوبٍ حقيقيةٍ في هذه الدفعةِ نفسِها: أخطاءَ أنواعٍ في `tsc`، وتنسيقاً، و**مخالفةَ `guard:authorization` (R2)**: كانت مدوَّنةُ الزرعِ تذكرُ اسمَ فعلٍ محكومٍ (`enact-law`) نصّاً في صفٍّ تمثيليٍّ داخلَ `src/`. **صُحِّحَ باسمٍ محايدٍ لا بإضعافِ الحاجزِ ولا باستثناءٍ له** — البرهانُ لا يتعلّقُ باسمِ الفعلِ بحال.
   - `docs/ROOT_OF_TRUST.md`: عددُ ملفاتِ الاختبارِ من 152 إلى **153** (الملفُّ الجديد)، مُشتقّاً من `git ls-files tests` لا من الذاكرة.
-  - `docs/READINESS_REPORT.md`
-  - `docs/roadmap/UNIFIED_DEBT_REGISTER.md`
-  - `docs/audit/work-log-id-map.md`
-  - `docs/ROOT_OF_TRUST.md` أُعيدَ توليدُه بـ`npm run readiness:report` لأنّ `guard:readiness` يقايسُه بايتاً ببايت. **تحديثُ توليدٍ لا رفعُ درجة: لا G11 ولا إطلاقٌ ولا 100%.**
+  - `docs/READINESS_REPORT.md` أُعيدَ توليدُه بـ`npm run readiness:report` لأنّ `guard:readiness` يقايسُه بايتاً ببايت. **تحديثُ توليدٍ لا رفعُ درجة: لا G11 ولا إطلاقٌ ولا 100%.**
 - **الملفات المتأثرة:** جديدٌ: `src/persistence/seed-corpus.mjs`، `src/persistence/data-snapshot.mjs`، `src/persistence/data-preservation.mjs`، `scripts/verify-data-preservation.mjs`، `tests/persistence/data-preservation.test.mjs`، `docs/changes/2026-09-10-data-preservation-proof.md`. مُعدَّلٌ: `package.json` (أمرُ `verify:data`)، `docs/PERSISTENCE.md` (قسمٌ `4.2`)، `docs/ROOT_OF_TRUST.md` (رقمٌ واحد)، `docs/READINESS_REPORT.md` (مُعادُ التوليدِ بأمرِه)، `docs/roadmap/05-work-log.md` (هذه المُدخلة). **لم تُلمَسْ هجرةٌ واحدةٌ ولا مخطَّطٌ ولا `src/persistence/db.mjs` ولا `migrator.mjs` ولا `reversibility.mjs`.**
 - **ما لم يتم ولماذا:**
   1. **الهجرةُ `0001` خارجَ فحصِ حفظِ البيانات**، ولا يُدَّعى خلافُ ذلك: لا بياناتِ قبلَ المخطَّطِ الأوّل، وتراجعُها `DROP SCHEMA state CASCADE` — **إتلافٌ مقصودٌ مُعلَنٌ في رأسِ ملفِّه**. فالمفحوصُ 19 من 20، والفارقُ مذكورٌ في التقريرِ ويحرسُه اختبار.
@@ -15748,10 +15743,7 @@ npm run validate                             # 1850 اختباراً · 1729 ن�
   - `docs/changes/2026-09-10-migration-reversibility-proof.md` — تقريرٌ آليٌّ فيه: الخادمُ `PostgreSQL 17.6 on aarch64-unknown-linux-gnu, compiled by gcc (GCC) 15.2.0, 64-bit`، القاعدةُ المعزولةُ `state_verify_fa03f9e8`، البدءُ `2026-09-10T07:46:13.272Z`، المدّةُ `256983ms`، والحكمُ **20/20 ✅** بأحكامِها الأربعةِ وأزمنةِ `up`/`down` وبصماتِ الصورِ الثلاثِ لكلِّ هجرة. وسلسلةُ البصماتِ مُتّسقةٌ ذاتياً: «بصمةُ بعدَ up» لكلِّ صفٍّ هي «بصمةُ قبل» للصفِّ التالي، و«بصمةُ بعدَ down» تُطابقُ «بصمةَ قبل» في الصفِّ نفسِه.
   - **اختباراتُ التخزينِ كاملةً على القاعدةِ الحيّة:** `node --test tests/persistence/*.test.mjs` ⇒ **94 اختباراً، 91 ناجحاً و3 مُخفِقةً** في التشغيلةِ الأولى، وإخفاقاتُها الثلاثةُ **كلُّها** في `backup-restore.test.mjs` برمزٍ واحدٍ صريح: `[BACKUP_TOOL_UNUSABLE] لم توجد الأداة pg_dump`. بعدَ تثبيتِ `postgresql-client-17` (`pg_dump 17.11`) أُعيدَ تشغيلُ الملفِّ وحدَه ⇒ **3/3 ✅**. فالمجموعُ **94/94 على PostgreSQL حيّ**، والإخفاقُ كان **نقصَ أداةٍ في بيئةِ التشغيل** لا عيباً في المستودع.
   - `npm run validate` بعدَ التعديل ⇒ **كلُّ البواباتِ خضراءُ، و`tests 1554 / pass 1433 / fail 0 / skipped 121`**. والـ121 متخطّاةٌ هي المشروطةُ بـ`DATABASE_URL` — ومنها المجموعةُ الجديدةُ `انعكاسُ الهجرات` — وقد شُغّلت حيّةً ونجحت كما في البندِ السابق. **وتخطٍّ معلَنٌ ليسَ نجاحاً: الحكمُ المستقلُّ على هذه الـ121 هو CI حيثُ القاعدةُ مُعلَنة.**
-  - `docs/READINESS_REPORT.md`
-  - `docs/roadmap/UNIFIED_DEBT_REGISTER.md`
-  - `docs/audit/work-log-id-map.md`
-  - `docs/ROOT_OF_TRUST.md` أُعيدَ توليدُه بـ`npm run readiness:report` لأنّ `guard:readiness` رفضَ انزياحَه بايتاً ببايتٍ بعدَ إضافةِ هذه المُدخلة (117 بنداً، 111 بدليل، 6 مؤجَّلةٌ تأجيلاً مُصرَّحاً، 0 بلا تغطية). **وهذا تحديثُ توليدٍ لا رفعُ درجة: لا G11 ولا إطلاقٌ ولا 100%.**
+  - `docs/READINESS_REPORT.md` أُعيدَ توليدُه بـ`npm run readiness:report` لأنّ `guard:readiness` رفضَ انزياحَه بايتاً ببايتٍ بعدَ إضافةِ هذه المُدخلة (117 بنداً، 111 بدليل، 6 مؤجَّلةٌ تأجيلاً مُصرَّحاً، 0 بلا تغطية). **وهذا تحديثُ توليدٍ لا رفعُ درجة: لا G11 ولا إطلاقٌ ولا 100%.**
 - **الملفات المتأثرة:** جديدٌ: `src/persistence/catalog.mjs`، `src/persistence/reversibility.mjs`، `scripts/verify-migrations.mjs`، `tests/persistence/migration-reversibility.test.mjs`، `docs/changes/2026-09-10-migration-reversibility-proof.md`. مُعدَّلٌ: `tests/helpers/pg.mjs` (إعادةُ تصديرٍ بدلَ تعريفٍ ثانٍ)، `package.json` (أمرُ `verify:migrations`)، `docs/PERSISTENCE.md` (قسمٌ `4.1`)، `docs/READINESS_REPORT.md` (مُعادُ التوليدِ بأمرِه)، `docs/roadmap/05-work-log.md` (هذه المُدخلة). **لم تُلمَسْ هجرةٌ واحدةٌ ولا مخطَّطٌ ولا `src/persistence/db.mjs` ولا `src/persistence/migrator.mjs`.**
 - **الـ commit:** `4376ab72` على `main` (`feat(persistence): برهانُ انعكاسِ كلِّ هجرةٍ على حدة على PostgreSQL حيّ (WL-109)`)، مدفوعٌ فوقَ `66feb6cc`. **حقلُ البصمةِ أُكمِلَ في دفعةٍ تالية لأنّ البصمةَ لا توجدُ قبلَ الالتزامِ نفسِه — إكمالُ حقلٍ لا تصحيحُ ادّعاء.** وحكمُ CI يُقرأُ من المستودعِ لا يُدَّعى هنا.
 - **ما لم يتم ولماذا:**
