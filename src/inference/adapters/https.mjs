@@ -94,6 +94,9 @@ function refuse(code, message, detail = {}) {
  * ترويساتٌ لا تُعلَنُ ثابتةً (‏`WL-686`/S-3)، ومثلُها كلُّ `proxy-*`. تُطابِقُ قائمةَ ناقلِ الخروجِ
  * (‏`EGRESS_HTTPS_FORBIDDEN_HEADERS`) ولا تُستورَدُ منه: الحاجزُ `I13` يمنعُ استيرادَ الناقلِ هنا.
  */
+/** رمزُ اسمِ الترويسةِ بحسبِ RFC 9110 §5.6.2 — لا مسافةَ ولا `:` ولا سطرَ جديد. */
+const HEADER_TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/u;
+
 const FORBIDDEN_STATIC_HEADERS = Object.freeze([
   'host',
   'content-length',
@@ -317,8 +320,28 @@ export function createHttpsAdapter(options) {
     usagePaths[key] = assertRoute(route, `usagePaths.${key}`);
   }
   const env = options.env ?? process.env;
-  const authHeader = (options.authHeader ?? 'authorization').toLowerCase();
+  // R-7 (‏`WL-686`، إعادةُ المراجعةِ الأمنيّة): اسمُ ترويسةِ التفويضِ ومخطَّطُه يُفحَصانِ عندَ الإعلانِ كالترويساتِ
+  // الثابتة — فـ`authHeader: 'host'` كان يُحوِّلُ المفتاحَ إلى ترويسةِ مضيفٍ لا يرفضُها إلا الناقل.
+  const authHeader = String(options.authHeader ?? 'authorization').toLowerCase();
+  if (
+    !HEADER_TOKEN.test(authHeader) ||
+    FORBIDDEN_STATIC_HEADERS.includes(authHeader) ||
+    authHeader.startsWith('proxy-')
+  ) {
+    refuse(
+      ADAPTER_ERRORS.DECLARATION_INVALID,
+      `ترويسةُ التفويضِ «${authHeader}» ليست اسمَ ترويسةٍ صالحاً أو هي محظورة: المضيفُ وهويّةُ TLS وتأطيرُ الطلبِ من الجهةِ المسجَّلة.`,
+      { header: authHeader },
+    );
+  }
   const authScheme = options.authScheme ?? 'Bearer';
+  if (typeof authScheme !== 'string' || !(authScheme === '' || HEADER_TOKEN.test(authScheme))) {
+    refuse(
+      ADAPTER_ERRORS.DECLARATION_INVALID,
+      'مخطَّطُ التفويضِ ليس رمزاً صالحاً (‏`token` بحسبِ RFC 9110)؛ ولا تُحقَنُ به ترويسةٌ أو سطر.',
+      { field: 'authScheme' },
+    );
+  }
   const apiKeyEnv = declaration.apiKeyEnv;
 
   return {

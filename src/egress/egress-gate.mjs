@@ -56,6 +56,7 @@ export const EGRESS_ERRORS = Object.freeze({
   CLASSIFICATION_UNRECORDED: 'EGRESS_CLASSIFICATION_UNRECORDED',
   CLASSIFIER_REQUIRED_IN_PRODUCTION: 'EGRESS_CLASSIFIER_REQUIRED_IN_PRODUCTION',
   CLASSIFICATION_SEALED: 'EGRESS_CLASSIFICATION_SEALED',
+  REQUEST_INVALID: 'EGRESS_REQUEST_INVALID',
 });
 
 /**
@@ -106,12 +107,107 @@ export class EgressError extends Error {
  *   **وترويساتُه تُقاسُ مع الحمولة** لأنّها تخرجُ معها: ظرفٌ لا يُقاسُ قناةُ إخراجٍ بلا حدّ.
  */
 
+/** حقولُ الظرفِ المعروفةُ وحدَها (‏`WL-686`/R-3)؛ وغيرُها رفضٌ لا تمريرٌ صامت. */
+const ENVELOPE_FIELDS = new Set(['headers', 'expectedUri', 'caFile', 'signal', 'maxResponseBytes']);
+
+/**
+ * قيمةُ خاصّيّةٍ ذاتيّةٍ **بياناتٍ لا مُحصِّلاً** (‏R-3): المُحصِّلُ يُعيدُ قيمةً عندَ القياسِ وأخرى عندَ النقل.
+ * @param {object} obj
+ * @param {PropertyKey} key
+ * @returns {{ ok: true, value: unknown } | { ok: false }}
+ */
+function ownDataValue(obj, key) {
+  const d = Object.getOwnPropertyDescriptor(obj, key);
+  if (d === undefined || !('value' in d)) return { ok: false };
+  return { ok: true, value: d.value };
+}
+
+/**
+ * لقطةٌ واحدةٌ للحمولةِ والظرف (‏`WL-686`/R-3، زمنُ الفحصِ وزمنُ الاستعمال): ما يُقاسُ ويُخصَمُ ويُسجَّلُ هو
+ * **نفسُه** ما يُنقَل. الحمولةُ نصٌّ أو `Uint8Array` يُنسَخُ إلى `Buffer`؛ وغيرُهما (‏كائنٌ بـ`toString` متقلِّب) رفض.
+ * والظرفُ نسخةٌ بلا نموذجٍ مجمَّدةٌ من خاصّيّاتٍ ذاتيّةٍ بياناتٍ لا مُحصِّلات، وترويساتُه نصوصٌ ذاتيّة.
+ * @param {unknown} payload
+ * @param {unknown} envelope
+ * @returns {{ ok: true, payload: string | Buffer, envelope: Record<string, unknown> | undefined } | { ok: false, reason: string }}
+ */
+function snapshotOutgoing(payload, envelope) {
+  /** @type {string | Buffer} */
+  let body;
+  if (typeof payload === 'string') body = payload;
+  else if (payload instanceof Uint8Array) body = Buffer.from(payload);
+  else
+    return {
+      ok: false,
+      reason: 'الحمولةُ ليست نصّاً ولا Uint8Array؛ ما يُقاسُ يجبُ أن يكونَ ما يُنقَل.',
+    };
+  if (envelope === undefined) return { ok: true, payload: body, envelope: undefined };
+  if (typeof envelope !== 'object' || envelope === null || Array.isArray(envelope)) {
+    return { ok: false, reason: 'الظرفُ ليس كائناً.' };
+  }
+  /** @type {Record<string, unknown>} */
+  const copy = Object.create(null);
+  for (const key of Reflect.ownKeys(envelope)) {
+    if (typeof key !== 'string' || !ENVELOPE_FIELDS.has(key)) {
+      return { ok: false, reason: `حقلٌ غيرُ معروفٍ في الظرف: ${String(key)}` };
+    }
+    const read = ownDataValue(envelope, key);
+    if (!read.ok) return { ok: false, reason: `حقلُ الظرفِ ${key} مُحصِّلٌ لا قيمة.` };
+    if (read.value === undefined) continue;
+    if (key === 'headers') {
+      const headers = read.value;
+      if (typeof headers !== 'object' || headers === null || Array.isArray(headers)) {
+        return { ok: false, reason: 'ترويساتُ الظرفِ ليست كائناً.' };
+      }
+      /** @type {Record<string, string>} */
+      const h = Object.create(null);
+      for (const name of Reflect.ownKeys(headers)) {
+        const v = typeof name === 'string' ? ownDataValue(headers, name) : { ok: false };
+        if (!v.ok || typeof (/** @type {{ value: unknown }} */ (v).value) !== 'string') {
+          return { ok: false, reason: `ترويسةٌ ليست نصّاً ذاتيّاً: ${String(name)}` };
+        }
+        h[/** @type {string} */ (name)] = /** @type {string} */ (
+          /** @type {{ value: unknown }} */ (v).value
+        );
+      }
+      copy.headers = Object.freeze(h);
+    } else if (key === 'signal') {
+      if (!(read.value instanceof AbortSignal))
+        return { ok: false, reason: 'إشارةُ الظرفِ ليست AbortSignal.' };
+      copy.signal = read.value;
+    } else if (key === 'maxResponseBytes') {
+      if (typeof read.value !== 'number') return { ok: false, reason: 'حدُّ الردِّ ليس عدداً.' };
+      copy.maxResponseBytes = read.value;
+    } else {
+      if (typeof read.value !== 'string')
+        return { ok: false, reason: `حقلُ الظرفِ ${key} ليس نصّاً.` };
+      copy[key] = read.value;
+    }
+  }
+  return { ok: true, payload: body, envelope: Object.freeze(copy) };
+}
+
 export class EgressGate {
   /** علامةٌ خاصّةٌ لا تُزوَّر (‏`WL-686`/S-1): `Object.create(EgressGate.prototype)` لا يحملُها. */
   #genuine = true;
 
   /** @type {Map<string, EgressDestination>} سجلُّ الجهاتِ — خاصٌّ لا يُعادُ توجيهُه بعدَ البناء. */
   #destinations = new Map();
+
+  // R-1 (‏`WL-686`، إعادةُ المراجعةِ الأمنيّة): **كلُّ** اعتماديّةٍ وحالةٍ خاصّة. `Object.freeze(this)` سطحيٌّ؛
+  // فحقلٌ عامٌّ يحملُ كائناً (‏نقطةَ التفويضِ أو السجلَّ أو خريطةَ المحاولات) كانَ يُبدَّلُ ما بداخلِه بعدَ البناء
+  // فيخرجُ من بوابةٍ حقيقيّةٍ بلا تفويضٍ ولا حصّةٍ ولا أثر. والحقلُ الخاصُّ لا يبلغُه من يحملُ البوابة.
+  /** @type {EgressClassifier | null} */ #classifier;
+  /** @type {import('../data/classification.mjs').ClassificationLattice} */ #lattice;
+  /** @type {import('../policy/enforcement-point.mjs').EnforcementPoint} */ #enforcementPoint;
+  /** @type {{ append: (type: string, actor: string, payload: object) => unknown }} */ #log;
+  /** @type {(record: { destination: EgressDestination, bytes: number, payload: string | Uint8Array, envelope?: Record<string, unknown> }) => Promise<unknown>} */ #transport;
+  /** @type {import('../governance/quarantine.mjs').QuarantineReporter | null} */ #quarantine;
+  /** @type {number} */ #callsPerWindow;
+  /** @type {number} */ #windowMs;
+  /** @type {number} */ #maxPayloadBytes;
+  /** @type {() => Date} */ #now;
+  /** @type {Map<string, number[]>} أوقاتُ المحاولاتِ لكلِّ فاعلٍ داخلَ النافذة */
+  #attempts = new Map();
 
   /**
    * هل هذا الكائنُ بوابةٌ بنتْها هذه الوحدةُ فعلاً؟ (‏`WL-686`/S-1). `instanceof` يقرأُ سلسلةَ النموذجِ
@@ -157,22 +253,24 @@ export class EgressGate {
         'بوابة الخروج في الإنتاج تحتاج مُصنِّفاً يقرأ التصنيف المسجَّل للمورد؛ بغيره يُخرَجُ الحسّاسُ بإعلانه عامّاً.',
       );
     }
-    this.classifier = classifier;
-    this.lattice = lattice ?? loadClassificationLattice();
-    this.enforcementPoint = enforcementPoint;
-    this.log = log;
-    this.transport = transport;
-    this.quarantine = quarantine;
-    this.callsPerWindow = callsPerWindow;
-    this.windowMs = windowMs;
-    this.maxPayloadBytes = maxPayloadBytes;
-    this.now = now ?? (() => new Date());
+    this.#classifier = classifier;
+    this.#lattice = lattice ?? loadClassificationLattice();
+    this.#enforcementPoint = enforcementPoint;
+    this.#log = log;
+    this.#transport = transport;
+    this.#quarantine = quarantine;
+    this.#callsPerWindow = callsPerWindow;
+    this.#windowMs = windowMs;
+    this.#maxPayloadBytes = maxPayloadBytes;
+    this.#now = now ?? (() => new Date());
     for (const destination of destinations) {
       // نسخةٌ مجمَّدةٌ لا مرجعُ المُنادي: تعديلُ القائمةِ بعدَ البناءِ لا يُعيدُ توجيهَ جهةٍ مأذونة.
-      this.#destinations.set(destination.id, Object.freeze({ ...destination }));
+      // R-6: نسخةٌ بلا نموذج — حقلٌ غائبٌ (‏`caFile`) لا يُقرأُ من `Object.prototype` ملوَّثاً.
+      this.#destinations.set(
+        destination.id,
+        Object.freeze(Object.assign(Object.create(null), destination)),
+      );
     }
-    /** @type {Map<string, number[]>} أوقات المحاولات لكل فاعل داخل النافذة */
-    this.attempts = new Map();
     // S-1 (‏`WL-686`): لا ناقلَ ولا نقطةَ تفويضٍ ولا سجلَّ يُستبدَلُ بعدَ البناء، ولا `send` خاصٌّ يُلصَقُ بالنسخة.
     Object.freeze(this);
   }
@@ -230,11 +328,11 @@ export class EgressGate {
    * @returns {number}
    */
   #countAttempt(actorId) {
-    const nowMs = this.now().getTime();
-    const cutoff = nowMs - this.windowMs;
-    const previous = (this.attempts.get(actorId) ?? []).filter((at) => at > cutoff);
+    const nowMs = this.#now().getTime();
+    const cutoff = nowMs - this.#windowMs;
+    const previous = (this.#attempts.get(actorId) ?? []).filter((at) => at > cutoff);
     previous.push(nowMs);
-    this.attempts.set(actorId, previous);
+    this.#attempts.set(actorId, previous);
     return previous.length;
   }
 
@@ -250,9 +348,9 @@ export class EgressGate {
    * @returns {Promise<EgressError>}
    */
   async #refuse(code, message, facts) {
-    this.log.append('egress.refused', facts.actorId, { code, reason: message, ...facts });
-    if (this.quarantine !== null) {
-      await reportAwaitingSeal(this.quarantine, {
+    this.#log.append('egress.refused', facts.actorId, { code, reason: message, ...facts });
+    if (this.#quarantine !== null) {
+      await reportAwaitingSeal(this.#quarantine, {
         kind: 'egress-refused',
         subject: facts.actorId,
         detail: { code, destination: facts.destination, bytes: facts.bytes },
@@ -273,7 +371,7 @@ export class EgressGate {
    * @returns {Promise<string>}
    */
   async #effectiveClassification(claimed, resourceId, facts) {
-    const claimedRank = this.lattice.rank(claimed);
+    const claimedRank = this.#lattice.rank(claimed);
     if (claimedRank < 0) {
       throw await this.#refuse(
         EGRESS_ERRORS.CLASSIFICATION_UNKNOWN,
@@ -283,8 +381,8 @@ export class EgressGate {
     }
     /** @type {string} */
     let baseline = UNCONFIRMED_FLOOR;
-    if (this.classifier !== null) {
-      const recorded = await this.classifier.classificationOf(resourceId);
+    if (this.#classifier !== null) {
+      const recorded = await this.#classifier.classificationOf(resourceId);
       if (recorded === null || recorded === undefined) {
         throw await this.#refuse(
           EGRESS_ERRORS.CLASSIFICATION_UNRECORDED,
@@ -292,7 +390,7 @@ export class EgressGate {
           facts,
         );
       }
-      if (this.lattice.rank(recorded) < 0) {
+      if (this.#lattice.rank(recorded) < 0) {
         throw await this.#refuse(
           EGRESS_ERRORS.CLASSIFICATION_UNKNOWN,
           `التصنيف المسجَّل «${String(recorded)}» للمورد «${resourceId}» غير معروف في سلّم التصنيف.`,
@@ -301,7 +399,7 @@ export class EgressGate {
       }
       baseline = /** @type {string} */ (recorded);
     }
-    return claimedRank >= this.lattice.rank(baseline) ? claimed : baseline;
+    return claimedRank >= this.#lattice.rank(baseline) ? claimed : baseline;
   }
 
   /**
@@ -310,50 +408,70 @@ export class EgressGate {
    * @returns {Promise<{ bytes: number, destination: string, policyId: string | null, result: unknown }>}
    */
   async send(request) {
-    const actor = /** @type {{ id?: unknown }} */ (request.actor ?? {});
+    // R-3: كلُّ حقلٍ من الطلبِ يُقرأُ **مرّةً واحدة**، والحمولةُ والظرفُ لقطةٌ يُقاسُ منها ويُنقَلُ هي.
+    const {
+      actor: requestActor,
+      destination: destinationId,
+      classification: requestClassification,
+      resourceId: requestResourceId,
+      context: requestContext,
+      payload: rawPayload,
+      envelope: rawEnvelope,
+    } = request;
+    const actor = /** @type {{ id?: unknown }} */ (requestActor ?? {});
     const actorId = typeof actor.id === 'string' ? actor.id : 'unknown';
-    const claimed = request.classification ?? UNCONFIRMED_FLOOR;
-    const bytes = EgressGate.sizeOf(request.payload) + EgressGate.envelopeSizeOf(request.envelope);
-    const facts = { actorId, destination: request.destination, bytes, classification: claimed };
+    const claimed = requestClassification ?? UNCONFIRMED_FLOOR;
+    const snapshot = snapshotOutgoing(rawPayload, rawEnvelope);
+    if (!snapshot.ok) {
+      throw await this.#refuse(EGRESS_ERRORS.REQUEST_INVALID, snapshot.reason, {
+        actorId,
+        destination: String(destinationId),
+        bytes: 0,
+        classification: String(claimed),
+      });
+    }
+    const { payload, envelope } = snapshot;
+    const bytes = EgressGate.sizeOf(payload) + EgressGate.envelopeSizeOf(envelope);
+    const facts = { actorId, destination: destinationId, bytes, classification: claimed };
 
-    const destination = this.#destinations.get(request.destination);
+    const destination = this.#destinations.get(destinationId);
     if (destination === undefined) {
       throw await this.#refuse(
         EGRESS_ERRORS.DESTINATION_UNKNOWN,
-        `الجهة «${request.destination}» غير معلَنة في سجل الجهات؛ الخروج إلى جهة غير معلَنة ممنوع ولو كان الفاعل مأذوناً بالخروج.`,
+        `الجهة «${destinationId}» غير معلَنة في سجل الجهات؛ الخروج إلى جهة غير معلَنة ممنوع ولو كان الفاعل مأذوناً بالخروج.`,
         facts,
       );
     }
-    if (bytes > this.maxPayloadBytes) {
+    if (bytes > this.#maxPayloadBytes) {
       throw await this.#refuse(
         EGRESS_ERRORS.PAYLOAD_TOO_LARGE,
-        `الحمولة ${bytes} بايت وحدّ الحِزمة ${this.maxPayloadBytes}؛ حِزمةٌ فوق الحدّ تُرفض قبل التفويض فلا تُخصم حصّة على مرفوض.`,
+        `الحمولة ${bytes} بايت وحدّ الحِزمة ${this.#maxPayloadBytes}؛ حِزمةٌ فوق الحدّ تُرفض قبل التفويض فلا تُخصم حصّة على مرفوض.`,
         facts,
       );
     }
     const attempts = this.#countAttempt(actorId);
-    if (attempts > this.callsPerWindow) {
+    if (attempts > this.#callsPerWindow) {
       throw await this.#refuse(
         EGRESS_ERRORS.RATE_LIMIT_EXCEEDED,
-        `تجاوز الفاعل ${actorId} حدّ المعدّل: ${attempts} محاولة في ${this.windowMs} مللي ثانية والحدّ ${this.callsPerWindow}.`,
+        `تجاوز الفاعل ${actorId} حدّ المعدّل: ${attempts} محاولة في ${this.#windowMs} مللي ثانية والحدّ ${this.#callsPerWindow}.`,
         facts,
       );
     }
 
-    const resourceId = request.resourceId ?? destination.id;
+    const resourceId = requestResourceId ?? destination.id;
     const classification = await this.#effectiveClassification(claimed, resourceId, facts);
     facts.classification = classification;
     const policyRequest = {
-      actor: request.actor,
+      actor: requestActor,
       action: EGRESS_ACTION,
       resource: { type: 'data', id: resourceId, classification },
-      context: { ...(request.context ?? {}), destination: destination.id, bytes },
+      context: { ...(requestContext ?? {}), destination: destination.id, bytes },
     };
     // قناةُ القياسِ منفصلةٌ عن السياقِ (‏`R6-A-02`): `bytes` هنا هو الحجمُ الذي
     // قاسته البوابةُ من الحمولةِ نفسِها، فيُخصمُ من `egress-bytes` بالبايتِ كما
     // أُعلنَ الحدُّ. وإبقاؤه في السياقِ للسياساتِ لا يجعلُه مصدرَ الخصمِ: سياقٌ
     // يملكُه المُنادي لا يُخصمُ منه.
-    const { decision, token } = await this.enforcementPoint.authorize(policyRequest, {
+    const { decision, token } = await this.#enforcementPoint.authorize(policyRequest, {
       measured: { bytes },
     });
     if (!decision.allowed) {
@@ -368,7 +486,7 @@ export class EgressGate {
     // `pol:deny-egress-of-sensitive` تُطابِقُ الهجاءَ `sensitive`/`secret` لا الاسمَ
     // القانونيَّ `sovereign`، فتصنيفٌ مسجَّلٌ باسمِه القانونيِّ كانَ يَعبُرُها. والفحصُ
     // بعدَ القرارِ لا قبلَه ليبقى رفضُ السياسةِ هو المرئيَّ حيثُ تَرفُض.
-    if (this.lattice.isSealed(classification)) {
+    if (this.#lattice.isSealed(classification)) {
       throw await this.#refuse(
         EGRESS_ERRORS.CLASSIFICATION_SEALED,
         `التصنيف «${classification}» مرتبةٌ مختومة؛ لا تخرج خارج الحدود بأي إذنٍ تشغيلي.`,
@@ -378,7 +496,7 @@ export class EgressGate {
 
     // التذكرة تُستهلَك هنا، بعد القرار وقبل النقل بسطرٍ واحد.
     try {
-      this.enforcementPoint.verify(token ?? undefined, {
+      this.#enforcementPoint.verify(token ?? undefined, {
         actorId,
         action: EGRESS_ACTION,
         resourceKey: `data:${resourceId}`,
@@ -393,11 +511,11 @@ export class EgressGate {
 
     let result;
     try {
-      result = await this.transport({
+      result = await this.#transport({
         destination,
         bytes,
-        payload: request.payload,
-        ...(request.envelope === undefined ? {} : { envelope: request.envelope }),
+        payload,
+        ...(envelope === undefined ? {} : { envelope }),
       });
     } catch (error) {
       throw await this.#refuse(
@@ -407,7 +525,7 @@ export class EgressGate {
       );
     }
 
-    this.log.append('egress.sent', actorId, {
+    this.#log.append('egress.sent', actorId, {
       destination: destination.id,
       uri: destination.uri,
       purpose: destination.purpose,

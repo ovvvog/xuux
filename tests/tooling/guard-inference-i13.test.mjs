@@ -70,12 +70,35 @@ const MUTATIONS = [
   ['M8: `node:vm`', PROVIDERS, "import vm from 'node:vm'; export const m8 = vm;"],
   ['M9: `process.binding`', PROVIDERS, "export const m9 = () => process.binding('tcp_wrap');"],
   ['M10: `require(`', PROVIDERS, "export const m10 = (require) => require('https');"],
+  // إعادةُ المراجعةِ الأمنيّة (‏R-4، `docs/reviews/WL-686/security-rereview.md`): كانت كلُّها تمرّ على `be9418db`.
+  [
+    'N1: `process.getBuiltinModule`',
+    PROVIDERS,
+    "export const n1 = () => process.getBuiltinModule('node:https').request;",
+  ],
+  [
+    'N6: استيرادُ الناقلِ بـ`file://`',
+    PROVIDERS,
+    "import { createHttpsEgressTransport as n6 } from 'file:///x/src/egress/https-transport.mjs'; export { n6 };",
+  ],
+  ['N8: `eval`', PROVIDERS, "export const n8 = () => eval('fe' + 'tch');"],
+  ['N3: `Function(…)`', PROVIDERS, "export const n3 = () => Function('return glo' + 'balThis')();"],
+  ['N5: هروبُ `\\u` في معرِّف', PROVIDERS, 'export const n5 = (u) => globalThis.fe\\u0074ch(u);'],
+  ['N9: فهرسةُ `process`', PROVIDERS, "export const n9 = () => process['getBuilt' + 'inModule'];"],
+  ['N11: حزمةٌ غيرُ معلَنة', PROVIDERS, "import n11 from 'got'; export { n11 };"],
+  // R-2: بوابةٌ تُبنى داخلَ الاستدلالِ بنقطةِ تفويضٍ زائفة.
+  [
+    'R2: `new EgressGate(` في الإغلاق',
+    PROVIDERS,
+    "import { EgressGate as R2 } from '../egress/egress-gate.mjs'; export const r2 = () => new R2({});",
+  ],
 ];
 
 test('I13: كلُّ طريقٍ بديلٍ إلى الشبكةِ يُسقِطُ الحاجزَ، والنسخةُ بلا طفرةٍ تمرّ', () => {
   const copy = registerTmpRoot(fs.mkdtempSync(path.join(os.tmpdir(), 'guard-i13-')));
   fs.cpSync(path.join(ROOT, 'src'), path.join(copy, 'src'), { recursive: true });
   fs.cpSync(path.join(ROOT, 'config'), path.join(copy, 'config'), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, 'package.json'), path.join(copy, 'package.json'));
   for (const dir of ['inference', 'helpers']) {
     fs.cpSync(path.join(ROOT, 'tests', dir), path.join(copy, 'tests', dir), { recursive: true });
   }
@@ -104,4 +127,42 @@ test('I13: كلُّ طريقٍ بديلٍ إلى الشبكةِ يُسقِطُ �
     }
   }
   assert.equal(runGuard(copy).status, 0, 'الاستعادةُ تمرّ');
+});
+
+test('I14 (‏R-8): استيرادُ ناقلِ الخروجِ من خارجِ البوابةِ في `src/` يُسقِطُ الحاجز', () => {
+  const copy = registerTmpRoot(fs.mkdtempSync(path.join(os.tmpdir(), 'guard-i14-')));
+  fs.cpSync(path.join(ROOT, 'src'), path.join(copy, 'src'), { recursive: true });
+  fs.cpSync(path.join(ROOT, 'config'), path.join(copy, 'config'), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, 'package.json'), path.join(copy, 'package.json'));
+  for (const dir of ['inference', 'helpers']) {
+    fs.cpSync(path.join(ROOT, 'tests', dir), path.join(copy, 'tests', dir), { recursive: true });
+  }
+  assert.equal(runGuard(copy).status, 0, 'الضابطُ يمرّ');
+  for (const [label, rel, line] of /** @type {Array<[string, string, string]>} */ ([
+    [
+      'استيرادٌ مباشر',
+      path.join('src', 'ops', 'exfil.mjs'),
+      "import { createHttpsEgressTransport } from '../egress/https-transport.mjs'; export const x = createHttpsEgressTransport;",
+    ],
+    [
+      'إعادةُ تصدير',
+      path.join('src', 'egress', 'index.mjs'),
+      "export * from './https-transport.mjs';",
+    ],
+  ])) {
+    const target = path.join(copy, rel);
+    const existed = fs.existsSync(target);
+    const original = existed ? fs.readFileSync(target, 'utf8') : '';
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, `${original}\n${line}\n`);
+    try {
+      const result = runGuard(copy);
+      const output = `${result.stdout}${result.stderr}`;
+      assert.equal(result.status, 1, `${label}: الحاجزُ يرسب\n${output}`);
+      assert.match(output, /I14: /u, `${label}: الرسوبُ من \`I14\``);
+    } finally {
+      if (existed) fs.writeFileSync(target, original);
+      else fs.rmSync(target);
+    }
+  }
 });

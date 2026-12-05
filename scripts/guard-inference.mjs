@@ -73,6 +73,7 @@
  */
 
 import fs from 'node:fs';
+import { builtinModules } from 'node:module';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -687,7 +688,28 @@ const inferenceClosure = { size: 0 };
       'فهرسةٌ ديناميكيّةٌ للكائنِ العامّ',
     ],
     [/\bReflect\s*\.\s*get\s*\(\s*(?:globalThis|global)\b/u, 'قراءةٌ ديناميكيّةٌ للكائنِ العامّ'],
+    // R-4 (‏`WL-686`، إعادةُ المراجعةِ الأمنيّة): مُحمِّلُ الوحداتِ المضمَّنةِ مباشرةً، وتقييمُ النصّ، والهروبُ في المعرِّفات.
+    [/\bgetBuiltinModule\b/u, '`process.getBuiltinModule`'],
+    [/\bprocess\s*(?:\[|\?\.\s*\[)/u, 'فهرسةٌ ديناميكيّةٌ لـ`process`'],
+    [/\beval\b/u, '`eval`'],
+    [/\bFunction\s*\(|\bnew\s+Function\b/u, '`Function(…)`'],
+    [/\\u(?:[0-9a-fA-F]{4}|\{)/u, 'هروبُ `\\u` في الشفرة (‏معرِّفٌ مُقنَّع)'],
   ];
+  // R-4: كلُّ مُعيِّنٍ غيرِ نسبيٍّ إمّا وحدةٌ مضمَّنةٌ (‏تُفحَصُ بقائمةِ الشبكة) أو حزمةٌ معلَنةٌ في `package.json`؛
+  // و`file:`/`data:`/`http(s):`/المسارُ المطلقُ/`#` رفضٌ (‏كانت تُتخطّى فيُستوردُ بها الناقلُ أو غيرُه).
+  const NON_RELATIVE_FORBIDDEN = /^(?:file:|data:|https?:|\/|#)/u;
+  const PACKAGE_JSON = JSON.parse(readFile('package.json') || '{}');
+  const DECLARED_PACKAGES = new Set([
+    ...Object.keys(PACKAGE_JSON.dependencies ?? {}),
+    ...Object.keys(PACKAGE_JSON.devDependencies ?? {}),
+  ]);
+  /** @param {string} spec */
+  const packageOf = (spec) =>
+    spec.startsWith('@') ? spec.split('/').slice(0, 2).join('/') : (spec.split('/')[0] ?? spec);
+  // R-2: لا تُبنى بوابةٌ داخلَ إغلاقِ الاستدلال — البوابةُ الحقيقيّةُ هي المركَّبةُ في الجذرِ بنقطةِ التفويضِ والسجلّ؛
+  // وبوابةٌ يبنيها الاستدلالُ نفسُه بنقطةِ تفويضٍ زائفةٍ تحملُ العلامةَ ولا تحرسُ شيئاً.
+  const GATE_CONSTRUCTION = /\bnew\s+EgressGate\b|\bcreateEgressGate\s*\(/u;
+  const GATE_FILE = path.join('src', 'egress', 'egress-gate.mjs');
   const IMPORT_SPECIFIER =
     /(?:import|export)\s[^'"`;]*?from\s*['"]([^'"]+)['"]|import\s*\(\s*['"]([^'"]+)['"]\s*\)|import\s*['"]([^'"]+)['"]/gu;
   const TRANSPORT_FILE = path.join('src', 'egress', 'https-transport.mjs');
@@ -711,7 +733,18 @@ const inferenceClosure = { size: 0 };
     const file = /** @type {string} */ (queue.pop());
     if (seen.has(file)) continue;
     seen.add(file);
-    const code = codeOf(readFile(file));
+    const raw = readFile(file);
+    const code = codeOf(raw);
+    // `codeOf` يحذفُ ما بعدَ `//` ولو داخلَ نصٍّ، فمُعيِّنُ `file:///…` أو `https://…` يختفي من `code`؛
+    // فيُفحَصُ النصُّ الخامُ أيضاً بالمُعيِّناتِ غيرِ النسبيّةِ المحظورة (‏رفضٌ حتّى في تعليقٍ — مغلقٌ لا مفتوح).
+    for (const match of raw.matchAll(IMPORT_SPECIFIER)) {
+      const spec = match[1] ?? match[2] ?? match[3] ?? '';
+      if (NON_RELATIVE_FORBIDDEN.test(spec) && !code.includes(spec)) {
+        violations.push(
+          `I13: \`${file}\` يستوردُ بمُعيِّنٍ غيرِ نسبيٍّ ولا حزمةٍ («${spec}») — طريقٌ يتخطّى فحصَ الإغلاق.`,
+        );
+      }
+    }
     for (const match of code.matchAll(IMPORT_SPECIFIER)) {
       const spec = match[1] ?? match[2] ?? match[3] ?? '';
       if (NETWORK_SPECIFIER.test(spec)) {
@@ -719,7 +752,22 @@ const inferenceClosure = { size: 0 };
           `I13: \`${file}\` (‏في إغلاقِ استيراداتِ الاستدلال) يستوردُ \`${spec}\` دونَ بوابةِ الخروج.`,
         );
       }
-      if (!spec.startsWith('.')) continue;
+      if (!spec.startsWith('.')) {
+        if (NON_RELATIVE_FORBIDDEN.test(spec)) {
+          violations.push(
+            `I13: \`${file}\` يستوردُ بمُعيِّنٍ غيرِ نسبيٍّ ولا حزمةٍ («${spec}») — طريقٌ يتخطّى فحصَ الإغلاق.`,
+          );
+        } else if (
+          !spec.startsWith('node:') &&
+          !builtinModules.includes(spec.split('/')[0] ?? spec) &&
+          !DECLARED_PACKAGES.has(packageOf(spec))
+        ) {
+          violations.push(
+            `I13: \`${file}\` يستوردُ حزمةً غيرَ معلَنةٍ في \`package.json\` («${spec}»).`,
+          );
+        }
+        continue;
+      }
       let resolved = path.normalize(path.join(path.dirname(file), spec));
       if (!fs.existsSync(path.join(ROOT, resolved)) && resolved.endsWith('.mjs')) {
         resolved = resolved.replace(/\.mjs$/u, '.mts');
@@ -736,6 +784,25 @@ const inferenceClosure = { size: 0 };
         );
       }
       queue.push(resolved);
+    }
+    // أسماءُ `EgressGate` البديلةُ في الملفّ (‏`{ EgressGate as X }` و`const X = EgressGate`) — بأفضلِ جهد.
+    const gateAliases = new Set(['EgressGate']);
+    for (const m of code.matchAll(/\bEgressGate\s+as\s+([A-Za-z_$][\w$]*)/gu))
+      gateAliases.add(m[1] ?? '');
+    for (const m of code.matchAll(/\b([A-Za-z_$][\w$]*)\s*=\s*EgressGate\b(?!\s*\.)/gu))
+      gateAliases.add(m[1] ?? '');
+    const constructsAlias = [...gateAliases].some((alias) =>
+      new RegExp(`\\bnew\\s+${alias.replaceAll('$', '\\$')}\\b`, 'u').test(code),
+    );
+    if (
+      file !== GATE_FILE &&
+      (GATE_CONSTRUCTION.test(code) ||
+        constructsAlias ||
+        /\bReflect\s*\.\s*construct\b/u.test(code))
+    ) {
+      violations.push(
+        `I13: \`${file}\` (‏في إغلاقِ استيراداتِ الاستدلال) يبني بوابةَ خروج — البوابةُ تُركَّبُ في الجذرِ وتُحقَن (‏R-2).`,
+      );
     }
     for (const [pattern, what] of ESCAPE_HATCHES) {
       if (pattern.test(code)) {
@@ -768,6 +835,46 @@ const inferenceClosure = { size: 0 };
       ['IMPORT_SPECIFIER', 'الفحصُ البنيويُّ لإغلاقِ الاستيراداتِ غيرُ مقيس'],
     ])) {
       if (!egressTest.includes(needle)) violations.push(`I13: ${why} (${needle}).`);
+    }
+  }
+}
+
+// ── I14: ناقلُ الخروجِ قدرةٌ تُخرِجُ بلا بوابة (‏`WL-686`/R-8) — لا يستوردُه من `src/` و`scripts/` إلا المأذون ──
+// القائمةُ فارغةٌ اليوم: جذرُ التركيبِ الذي يحقنُه في البوابةِ غيرُ موجودٍ بعد (‏`LIVE-81`)، والاختباراتُ خارجَ النطاق.
+// وأيُّ مستوردٍ جديدٍ يُضافُ هنا باسمِه في طلبٍ يُراجَع، لا يُتجاوَزُ بإعادةِ تصدير.
+{
+  /** @type {ReadonlySet<string>} */
+  const TRANSPORT_IMPORTERS = new Set([]);
+  const TRANSPORT = path.join('src', 'egress', 'https-transport.mjs');
+  const SPEC =
+    /(?:import|export)\s[^'"`;]*?from\s*['"]([^'"]+)['"]|import\s*\(\s*['"]([^'"]+)['"]\s*\)|import\s*['"]([^'"]+)['"]/gu;
+  /** @param {string} dir @returns {string[]} */
+  const walk = (dir) => {
+    const full = path.join(ROOT, dir);
+    if (!fs.existsSync(full)) return [];
+    /** @type {string[]} */
+    const out = [];
+    for (const entry of fs.readdirSync(full, { withFileTypes: true })) {
+      const rel = path.join(dir, entry.name);
+      if (entry.isDirectory()) out.push(...walk(rel));
+      else if (/\.m?[jt]s$/u.test(entry.name)) out.push(rel);
+    }
+    return out;
+  };
+  for (const file of [...walk('src'), ...walk('scripts')]) {
+    if (file === TRANSPORT || TRANSPORT_IMPORTERS.has(file)) continue;
+    const raw = readFile(file);
+    // النصُّ الخامُ والمنقّى معاً: `codeOf` يحذفُ ما بعدَ `//` ولو داخلَ مُعيِّنٍ (‏`file:///…`).
+    for (const match of [...codeOf(raw).matchAll(SPEC), ...raw.matchAll(SPEC)]) {
+      const spec = match[1] ?? match[2] ?? match[3] ?? '';
+      const hit = spec.startsWith('.')
+        ? path.normalize(path.join(path.dirname(file), spec)) === TRANSPORT
+        : /egress\/https-transport(?:\.mjs)?$/u.test(spec);
+      if (hit) {
+        violations.push(
+          `I14: \`${file}\` يستوردُ ناقلَ الخروجِ \`${TRANSPORT}\` — قدرةٌ تُخرِجُ بلا تفويضٍ ولا حصّةٍ ولا أثر؛ تُحقَنُ في البوابةِ من جذرِ التركيبِ المأذونِ وحدَه.`,
+        );
+      }
     }
   }
 }
