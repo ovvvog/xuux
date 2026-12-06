@@ -45,6 +45,60 @@
   - `docs/roadmap/05-work-log.md`
   - `PROJECT_STATUS.md`
   - `docs/HANDOFF.md`
+### [2026-12-05] — WL-686 — **ف4 (‏`WL-673/T1`): مُوائمُ HTTPS للاستدلالِ لا يخرجُ إلا عبرَ `EgressGate.send` بوجهةٍ مسجَّلة، ولا يُبنى بلا بوابةٍ حقيقيّةٍ (‏`INFERENCE_ADAPTER_EGRESS_GATE_REQUIRED`)، والمِقبسُ في ناقلٍ واحدٍ خارجَ الاستدلال، والحاجزُ `I13` يرسبُ على الطرقِ البديلةِ المعروفة (‏فحصٌ ساكنٌ بأفضلِ جهد)، ومراجعتا الجودةِ والأمنِ معالَجتان؛ بلا مزوِّدٍ ولا مفتاحٍ ولا وجهةٍ حقيقيّة، و`LIVE-81` مفتوح**
+
+- **المنفِّذ:** Perplexity Computer (‏Claude Opus 5.5)، وكيلٌ منفِّذٌ مفوَّضٌ من المنسِّقِ على الحزمةِ `WL-686` (‏`WL-673/T1`، الفجوةُ ف4 في `WL-681`).
+- **المسار والخطوة:** G6/`M6.05` («كلُّ خروجٍ خارجيٍّ مُصرَّحٌ ومسجَّل»)؛ الفرعُ `wl-686-inference-egress` من رأسِ التكامل `c01eee32`. `main` و`#545` لم يُمسّا؛ لا نشرَ ولا هجرة؛ لا ملفَّ في النطاقِ المحميِّ لـ`WL-429` (‏`tests/sim/tpm-ceremony-guard.test.mjs` ‏4/4 على الشجرةِ العاملةِ بما فيها غيرُ المتعقَّب).
+- **الحالةُ بعدَ العمل:** 🟡 منفَّذٌ مختبَرٌ على فرعٍ غيرِ مدموج؛ ف4 يُعَدُّ محلولاً عندَ الدمجِ لا قبلَه. `LIVE-81` مفتوحٌ (‏الاستدلالُ والخروجُ غيرُ مركَّبَين). `RISK-0054 = NO-GO`.
+- **ما تمَّ فعلاً:**
+  1. **`src/inference/adapters/https.mjs`:** نُزِعَ `node:https` و`requestFn` و`secureClientOptions` منه. يشترطُ `options.egress = { gate, actor, destination?, classification?, resourceId? }` و`gate` بوابةً حقيقيّةً (‏`EgressGate.isGenuine(gate)` ونموذجُها `EgressGate.prototype` بعينِه بلا `send` خاصّةٍ — بعدَ S-1؛ وكان `instanceof`) في كلِّ وضعٍ (‏الإنتاجُ بـ`STATE_ENV=production` وخارجُه)، وإلّا `INFERENCE_ADAPTER_EGRESS_GATE_REQUIRED` عندَ البناء؛ وفاعلٌ بلا `id` ⇒ `INFERENCE_ADAPTER_DECLARATION_INVALID`. كلُّ نداءٍ `egress.gate.send(...)` بقناةِ `inference`، والترويساتُ (‏ومنها المفتاحُ) في مُغلَّفٍ لا يُسجَّل. رفضُ البوابةِ ⇒ `INFERENCE_ADAPTER_EGRESS_REFUSED` ومعه `detail.egressCode`، وفشلُ النقلِ ⇒ `INFERENCE_ADAPTER_TRANSPORT_FAILED`، والمفتاحُ محجوبٌ من كلِّ رسالة.
+  2. **`src/egress/https-transport.mjs` (‏جديد):** `createHttpsEgressTransport` — الموضعُ الوحيدُ الذي يفتحُ مِقبساً لهذا المسار؛ يتّصلُ بـ`destination.uri` المسجَّلِ وحدَه، ويرفضُ `EGRESS_HTTPS_DESTINATION_MISMATCH` و`EGRESS_HTTPS_INSECURE` و`EGRESS_HTTPS_ENVELOPE_INVALID` (‏CR/LF)، والتعميةُ من `secureClientOptions`، ولجسمِ الردِّ سقفٌ (‏`EGRESS_HTTPS_MAX_RESPONSE_BYTES`). يُحقَنُ في البوابةِ عندَ التركيب.
+  3. **`src/egress/egress-gate.mjs`:** `envelope` اختياريٌّ يُمرَّرُ إلى الناقلِ ولا يُسجَّل، وحجمُ ترويساتِه يدخلُ في `bytes` المقيس (‏`envelopeSizeOf`) فلا يُهرَّبُ حجمٌ في الترويسات. `src/egress/index.mjs` كان يُصدِّرُ الناقل، وأُزيلَ ذلك بعدَ إعادةِ المراجعة (‏R-8، البندُ 9).
+  4. **`src/inference/adapters/contract.mjs`:** رمزانِ جديدان `EGRESS_GATE_REQUIRED`/`EGRESS_REFUSED`. **`src/inference/providers.mjs`:** `createDeclaredHttpsAdapter`/`declaredHttpsExecutor` يأخذانِ `egress` بدلَ `requestFn`.
+  5. **الاختبارات:** `tests/inference/https-egress.test.mjs` (‏جديد، 13/13 بعدَ معالجةِ المراجعتين): بلا بوابةٍ أو بشبيهٍ بها يُرفَضُ في الإنتاجِ وخارجَه؛ النداءُ يمرُّ بالبوابةِ ويُسجَّلُ `egress.sent` بلا المفتاح؛ وجهةٌ غيرُ مسجَّلةٍ ⇒ `EGRESS_DESTINATION_UNKNOWN`، ووجهةٌ غيرُ مأذونةٍ أو فاعلٌ غيرُ مأذونٍ ⇒ `EGRESS_NOT_AUTHORIZED`، ومخالفةُ العنوانِ ⇒ `EGRESS_HTTPS_DESTINATION_MISMATCH`، والخادمُ لا يتلقّى نداءً واحداً؛ ورفضُ الناقلِ لغيرِ `https` ولـCR/LF؛ وفحصٌ بنيويٌّ لإغلاقِ استيراداتِ `src/inference`. و`https-adapter.test.mjs` و`providers.test.mjs` صارا يمرّانِ ببوابةٍ حقيقيّة. والمِسنَدُ `tests/helpers/inference-egress.mjs` يُسجِّلُ وجهةَ اختبارٍ (‏`adapter:provider-test`) في **نسخةٍ مؤقّتةٍ** من حزمةِ السياسات — `config/policies.yaml` لم يتغيّر.
+  6. **الحاجز `scripts/guard-inference.mjs`:** `I6` يشترطُ `egress.gate.send(` و`EgressGate.isGenuine(` (‏بعدَ S-1) و`egress.gate.destinationUri(` (‏بعدَ L2) ويمنعُ `node:https`/`requestFn` في المُوائم، ويُشغِّلُه بلا بوابةٍ (‏إنتاجاً وخارجَه) فيقيسُ `EGRESS_GATE_REQUIRED`؛ و`I13` جديدٌ يمشي إغلاقَ استيراداتِ `src/inference` (‏18 وحدة) ويرسبُ على وحدةِ شبكةٍ أو `fetch(` أو استيرادِ الناقل. **طفراتٌ مقيسة:** `import 'node:https'` في `providers.mjs` ⇒ 1؛ `fetch(` فيه ⇒ 1؛ نزعُ `egress.gate.send(` ⇒ 1؛ `instanceof Object` بدلَ `EgressGate` ⇒ 1؛ الاستعادةُ ⇒ 0 (‏وطفراتُ `I13` بعدَ S-2 مقيسةٌ آليّاً في البندِ 8).
+  7. **الوثائق:** `docs/INFERENCE.md` §4-هـ؛ وفجواتُ `WL-682`–`WL-685` (‏محجوزةٌ لطلباتِ وكلاءَ آخرين في الدفعةِ نفسِها غيرِ مدموجة) مُعلَنةٌ في `config/work-log-ids.yaml` و`docs/audit/work-log-id-map.md` (‏سابقةُ `WL-529`؛ و`WL-682` صارَ له الطلبُ #693 برأسِ `b6630569`)؛ وعدّادُ ملفّاتِ الاختبارِ في `docs/ROOT_OF_TRUST.md` ‏312 ⇒ 314؛ وأُعيدَ توليدُ `docs/READINESS_REPORT.md` و`docs/HANDOFF.md` و`docs/roadmap/UNIFIED_DEBT_REGISTER.md`؛ وصفّا `egress`/`inference` في `config/unmounted-libraries.yaml` (‏نُزِعَ «لا يمرُّ بها اليومَ»، والوحدتانِ باقيتانِ غيرَ مركَّبتَين)؛ وصفّا `LIVE-81` في §4.6 و§8.
+  8. **معالجةُ المراجعتين (‏`docs/reviews/WL-686/`):** نُسِخَت مراجعتا الجودةِ والأمنِ كما وصلتا (‏`quality.md`، `security.md`)، وجدولُ الردِّ (‏`response.md`: البندُ ⇒ الكوميتُ ⇒ الاختبار). L1: الاسمُ `STATE_ENV` لا `XUUX_STATE_ENV`. L2: مخالفةُ العنوانِ المسجَّلِ تُرفَضُ قبلَ `gate.send` (‏`INFERENCE_ADAPTER_EGRESS_DESTINATION_MISMATCH`) بلا خصمِ حصّة. S-1: علامةٌ خاصّةٌ `#genuine` و`EgressGate.isGenuine()` وتجميدُ البوابة. S-2: `I13` موسَّعٌ (‏وحداتٌ ومعرِّفاتٌ و`import(` غيرُ حرفيٍّ و`require`) **فحصاً ساكناً بأفضلِ جهد**، مقيساً بـ13 طفرةً في `tests/tooling/guard-inference-i13.test.mjs` (‏جديد). S-3: الناقلُ يرفضُ `host` وترويساتِ التأطيرِ و`proxy-*` ويُثبِّتُ `servername` والتحقّقَ على المضيفِ المسجَّل، والمُوائمُ يرفضُها ثابتةً. S-4: مُهلةُ ناقلٍ افتراضيّةٌ 30 ثانية (‏`EGRESS_HTTPS_TIMEOUT`). S-5: جذرُ الثقةِ من سجلِّ الجهة (‏`EGRESS_HTTPS_TRUST_MISMATCH`، ويُفحَصُ في المُوائمِ قبلَ التفويض). S-6: خطأُ المِقبسِ يُلَفُّ ويُحجَبُ قبلَ `egress.refused`. S-7: `INFERENCE_ADAPTER_KEY_INVALID`.
+  9. **معالجةُ إعادةِ المراجعةِ الأمنيّة على `be9418db` (‏`docs/reviews/WL-686/security-rereview.md`، REQUEST CHANGES):** R-1 اعتمادياتُ البوابةِ وحالتُها خاصّة؛ R-3 لقطةٌ واحدةٌ للحمولةِ والظرفِ (‏`EGRESS_REQUEST_INVALID`)؛ R-6 الجهاتُ بلا نموذج؛ R-7 فحصُ `authHeader`/`authScheme` عندَ الإعلان؛ R-2/R-4 توسيعُ `I13` (‏21 طفرة)؛ R-8 `I14` وإزالةُ إعادةِ تصديرِ الناقل؛ وتصحيحُ صيغةِ الضمانِ في `docs/INFERENCE.md` و`response.md` إلى «بوابةٌ حقيقيّةٌ كما تُركَّبُ في الجذر (‏`LIVE-81` مفتوح)». والباقي ديونٌ مستقلّة: `EGRESS-R5` و`EGRESS-R8` و`EGRESS-R9`. الدمجُ محظورٌ حتّى قبولِ المراجعِ الأمنيِّ النهائيِّ ونجاحِ CI.
+  10. **المراجعةُ الأمنيّةُ النهائيّة** (‏وكيلٌ غيرُ المنفِّذ؛ ليست موافقةً بشريّة) على `f063c361`: موافقةٌ بشروط — `docs/reviews/WL-686/security-rereview-final.md`. أُغلِقَت R-1 وR-3 وR-6 وR-7 مقيسةً بمجسّات، وR-2/R-4 بباقٍ ساكنٍ مُعلَن؛ وR-5 والباقي من R-8 وR-9 مفتوحةٌ في `EGRESS-R5`/`R8`/`R9`، وثقةُ جذرِ التركيب (‏P1d) تحتَ `LIVE-81`. والثغرتانِ المنخفضتانِ N-1/N-2 مسجَّلتانِ في صفِّ `EGRESS-R8` و`docs/INFERENCE.md` §4-هـ. شرطُ الدمج: CI كاملٌ أخضرُ على الرأسِ بعدَ دمجِ التكامل.
+  11. **دمجُ التكامل** (‏`e1e9141f` ثمّ `7ae8e4ce` وفيهما #694 و#695 و#698) بلا دفعٍ قسريّ: صفُّ `LIVE-81` في §8 يجمعُ عنوانَ `WL-688` (‏خمسُ وحدات) وخليّةَ ف4، وحُذِفَت فجوةُ `WL-686` من حجزِ الترقيم، والعدّادُ 320 في `docs/ROOT_OF_TRUST.md`. لم يمسَّ الدمجُ `src/egress/**` ولا `src/inference/adapters/https.mjs` ولا `scripts/guard-inference.mjs`.
+- **الدليل (‏على رأسِ معالجةِ المراجعتين):** `node --test tests/inference/*.test.mjs tests/egress/*.test.mjs tests/notifications` ⇒ 141 اختباراً: 139 ناجحاً · 0 فاشلاً · 2 متروكانِ (‏اختبارا الإرسالِ الحيِّ للإشعاراتِ، سابقانِ لهذا العمل)؛ `tests/tooling/guard-inference-i13.test.mjs` ‏1/1 (‏ضابطٌ ⇒ 0 و13 طفرةً ⇒ 1، ويرسبُ على الحاجزِ القديم)؛ `tests/tooling/unmounted-libraries.test.mjs` ‏6/6؛ `tests/sim/tpm-ceremony-guard.test.mjs` ‏4 ناجحةً · 4 متروكةً (‏`pwsh` غيرُ متاحٍ في هذه البيئة، والمتروكُ نفسُه على الأساس)؛ مِسبارُ المراجعِ الأمنيِّ (‏P1–P9) أُعيدَ مؤقّتاً ثمّ حُذِف: P1 لا يُبنى (‏النموذجُ مُجمَّد)، وP1b ⇒ `EGRESS_GATE_REQUIRED`، وP3 ⇒ `KEY_INVALID`، وP4 ⇒ `DECLARATION_INVALID`، ولا تسرّبَ في P2/P9؛ `npm run guard:inference` ⇒ 0؛ `npm run typecheck` و`npm run build` و`eslint` و`prettier` على الملفّاتِ المعدَّلة ⇒ 0.
+- **ما لم يتمَّ ولماذا:**
+  - لا مزوِّدَ حقيقيَّ ولا مفتاحَ ولا وجهةَ في `config/policies.yaml` — مدخلاتُ المالكِ م1/م2/م7 في `WL-673`.
+  - لا تركيبَ لـ`inference` ولا `egress` في مسارٍ يُشغَّل — لا مستهلِكَ مُشغَّلٌ (‏م3)، فـ`LIVE-81` مفتوح.
+  - ف4 لا يُعلَنُ مغلقاً قبلَ الدمجِ والمراجعة.
+- **الديون:** لا صفَّ أُغلِق. `LIVE-81` مفتوحٌ بملاحظةٍ مؤرَّخة. المصفوفة 68: D=49 · C=15 · B=2 · E=2 · A=0 · F=0. `RISK-0054 = NO-GO`.
+- **الـcommit:** على الفرع `wl-686-inference-egress`.
+- **الأثر على المسارات الأخرى:** `notifications` غيرُ متأثِّرةٍ (‏`envelope` اختياريٌّ في البوابة، واختباراتُها خضراء). من يُركِّبُ الاستدلالَ لاحقاً يحقنُ بوابةً بناقلِ `createHttpsEgressTransport` ووجهةً مسجَّلةً مأذونة. `docs/CURRENT_STATE.md` غيرُ متأثِّرٍ — لا سلوكَ إنتاجيٌّ مُشغَّلٌ تغيّر.
+- **الملفات المتأثرة:**
+  - `config/work-log-ids.yaml`
+  - `docs/reviews/WL-686/security-rereview-final.md`
+  - `tests/tooling/guard-doc-counts.test.mjs` — العددُ المثبَّتُ لصفوفِ §8 من 68 إلى 71 وC من 15 إلى 18 بدخولِ `EGRESS-R5`/`R8`/`R9` (‏سابقةُ `WL-680`)؛ لا تأكيدَ حُذِفَ ولا خُفِّف.
+  - `config/unmounted-libraries.yaml`
+  - `tests/egress/egress-gate-hardening.test.mjs`
+  - `docs/HANDOFF.md`
+  - `docs/INFERENCE.md`
+  - `docs/READINESS_REPORT.md`
+  - `docs/ROOT_OF_TRUST.md`
+  - `docs/audit/work-log-id-map.md`
+  - `docs/roadmap/05-work-log.md`
+  - `docs/roadmap/06-debt-register.md`
+  - `docs/reviews/WL-686/quality.md`
+  - `docs/reviews/WL-686/response.md`
+  - `docs/reviews/WL-686/security.md`
+  - `docs/roadmap/UNIFIED_DEBT_REGISTER.md`
+  - `PROJECT_STATUS.md`
+  - `scripts/guard-inference.mjs`
+  - `src/egress/egress-gate.mjs`
+  - `src/egress/https-transport.mjs`
+  - `src/inference/adapters/contract.mjs`
+  - `src/inference/adapters/https.mjs`
+  - `src/inference/providers.mjs`
+  - `tests/helpers/inference-egress.mjs`
+  - `tests/inference/https-adapter.test.mjs`
+  - `tests/inference/https-egress.test.mjs`
+  - `tests/inference/providers.test.mjs`
+  - `tests/tooling/guard-inference-i13.test.mjs`
 ### [2026-12-05] — WL-685 — **فجوةُ ف2 بقرارِ المالكِ م10 = أ: خطوةُ محاكي TPM في وظيفةٍ متوازيةٍ `tpm-sim`، و«فحص الجودة الكامل» صارَ وظيفةَ حكمٍ تحتاجُ الحزمةَ والمحاكي معاً وتسقطُ بأيِّ نتيجةٍ غيرِ `success`؛ لا اختبارَ حُذِفَ ولا تخطٍّ ولا مهلةٌ رُفِعَت (‏60)، وحمايةُ `main` لم تُمَسّ**
 
 - **المنفِّذ:** Perplexity Computer (‏Claude Opus 5.5، وكيلُ التنفيذِ `ci_engineer`) بتكليفٍ من الجذرِ تنفيذاً لقرارِ المالكِ م10 = أ في `WL-681` (‏توجيهُ المالكِ 2026-12-05).
