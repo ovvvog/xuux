@@ -201,7 +201,7 @@ export class EgressGate {
   /** @type {import('../data/classification.mjs').ClassificationLattice} */ #lattice;
   /** @type {import('../policy/enforcement-point.mjs').EnforcementPoint} */ #enforcementPoint;
   /** @type {{ append: (type: string, actor: string, payload: object) => unknown }} */ #log;
-  /** @type {(type: string, actor: string, payload: object) => unknown} قيدُ المحاولة: `appendSealed` إن وُجِد وإلا `append` (‏`WL-691`/B1) */ #appendAttempt;
+  /** @type {{ append: (type: string, actor: string, payload: object) => unknown }} سجلُّ قيدِ المحاولة: `appendSealed` إن وُجِد وإلا `append` (‏`WL-691`/B1) */ #attemptLog;
   /** @type {(record: { destination: EgressDestination, bytes: number, payload: string | Uint8Array, envelope?: Record<string, unknown> }) => Promise<unknown>} */ #transport;
   /** @type {import('../governance/quarantine.mjs').QuarantineReporter | null} */ #quarantine;
   /** @type {number} */ #callsPerWindow;
@@ -270,16 +270,20 @@ export class EgressGate {
       );
     }
     this.#log = log;
-    this.#appendAttempt =
-      typeof sealedLog.appendSealed === 'function'
-        ? /** @type {(type: string, actor: string, payload: object) => unknown} */ (
-            sealedLog.appendSealed
-          ).bind(log)
-        : (
-            /** @type {string} */ type,
-            /** @type {string} */ actor,
-            /** @type {object} */ payload,
-          ) => log.append(type, actor, payload);
+    const appendSealed = sealedLog.appendSealed;
+    this.#attemptLog =
+      typeof appendSealed === 'function'
+        ? {
+            append: (
+              /** @type {string} */ type,
+              /** @type {string} */ actor,
+              /** @type {object} */ payload,
+            ) =>
+              /** @type {(type: string, actor: string, payload: object) => unknown} */ (
+                appendSealed
+              ).call(log, type, actor, payload),
+          }
+        : log;
     this.#transport = transport;
     this.#quarantine = quarantine;
     this.#callsPerWindow = callsPerWindow;
@@ -538,7 +542,7 @@ export class EgressGate {
     // M1/B1 (‏مراجعة WL-691): يُنتظَرُ القيد. يحمي السجلَّ الذي يرمي متزامناً، والذي يُرجِعُ وعداً لا يُحسَمُ إلا
     // بعدَ الدوام (‏`appendSealed` المختوم)؛ ووعدٌ مرفوضٌ يوقفُ النقل. ومصرِفُ الختمِ المؤجَّلُ مرفوضٌ عندَ البناء.
     const attemptId = randomUUID();
-    await this.#appendAttempt('egress.attempted', actorId, {
+    await this.#attemptLog.append('egress.attempted', actorId, {
       attemptId,
       destination: destination.id,
       uri: destination.uri,
