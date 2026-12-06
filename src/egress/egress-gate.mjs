@@ -33,6 +33,7 @@
  *     وهو منفَّذٌ في WL-024. الحاجز هنا تنظيميٌّ في الشيفرة لا حاجز نواة.
  */
 
+import { randomUUID } from 'node:crypto';
 import { loadClassificationLattice } from '../data/classification.mjs';
 import { isProductionRuntime } from '../root-of-trust/production-boot.mjs';
 import { reportAwaitingSeal } from '../governance/quarantine.mjs';
@@ -340,7 +341,7 @@ export class EgressGate {
    * يرفض ويسجّل ويُبلّغ الحجر. الرفض حدثٌ في السجل لا استثناءٌ صامت.
    * @param {string} code
    * @param {string} message
-   * @param {{ actorId: string, destination: string, bytes: number, classification: string }} facts
+   * @param {{ actorId: string, destination: string, bytes: number, classification: string, attemptId?: string, afterAttempt?: boolean }} facts
    * `LIVE-27` / `R10-F-04` (‏`WL-309`): الإشارةُ تُنتظَرُ حتّى يُختَمَ قيدُها (‏`reportAwaitingSeal`)
    * قبلَ رفعِ الرفض، فلا يُرَدُّ الإبلاغُ على الحاجبِ الإنتاجيِّ ولا يحلُّ محلَّ الرفضِ الأصليّ.
    * يُعيدُ الخطأَ المُسمّى ولا يرميه، والمُنادي يرميه (‏`throw await this.#refuse(…)`)، كي يبقى
@@ -509,6 +510,20 @@ export class EgressGate {
       );
     }
 
+    // ‏`EGRESS-R9`/`EGRESS-R5` (‏`WL-691`): قيدُ محاولةٍ يُكتَبُ **قبلَ** النقل. فإن رمى السجلُّ هنا لا يخرجُ
+    // بايتٌ (‏مغلقٌ عندَ الفشل)، وكلُّ بايتٍ خرجَ له قيدٌ يسبقُه ولو فشلَ ما بعدَه. ومعرِّفُ المحاولةِ يربطُ
+    // القيدَ بخاتمتِه: `egress.sent` أو `egress.refused` بـ`afterAttempt: true` (‏ربّما وصلَ الطلبُ إلى الجهة).
+    const attemptId = randomUUID();
+    this.#log.append('egress.attempted', actorId, {
+      attemptId,
+      destination: destination.id,
+      uri: destination.uri,
+      purpose: destination.purpose,
+      bytes,
+      classification,
+      policyId: decision.policyId,
+    });
+
     let result;
     try {
       result = await this.#transport({
@@ -521,11 +536,12 @@ export class EgressGate {
       throw await this.#refuse(
         EGRESS_ERRORS.TRANSPORT_FAILED,
         `فشل النقل إلى ${destination.id}: ${error instanceof Error ? error.message : String(error)}`,
-        facts,
+        { ...facts, attemptId, afterAttempt: true },
       );
     }
 
     this.#log.append('egress.sent', actorId, {
+      attemptId,
       destination: destination.id,
       uri: destination.uri,
       purpose: destination.purpose,

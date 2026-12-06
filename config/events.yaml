@@ -341,13 +341,17 @@ channels:
       - role:minister
       - role:operator
     types:
+      - type: egress.attempted
+        version: 1
+        required: [attemptId, bytes, classification, destination, policyId, purpose, uri]
       - type: egress.refused
         version: 1
         required: []
         open: true
       - type: egress.sent
-        version: 1
-        required: [attemptsInWindow, bytes, classification, destination, policyId, purpose, uri]
+        version: 2
+        required:
+          [attemptId, attemptsInWindow, bytes, classification, destination, policyId, purpose, uri]
   - id: federation
     subject: 'التفويضُ الترابيّ: أمرُ نفاذه وسحبِه وقياسُه، وما مُورس به وما رُفض'
     classification: internal

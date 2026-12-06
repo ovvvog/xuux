@@ -1,3 +1,34 @@
+### [2026-12-06] — WL-691 — **`EGRESS-R5`/`EGRESS-R9`: قيدُ محاولةٍ يسبقُ النقلَ في بوابةِ الخروج، وخاتمةٌ تفصلُ «خرجَ» عن «نجحَ الردّ» — منفَّذٌ مختبَرٌ غيرُ مدموج**
+
+- **المنفِّذ:** Perplexity Computer (‏Claude Opus 5.5) ضمنَ أمرِ التسليمِ الشامل؛ الصفّانِ مفوَّضانِ للمنفِّذ.
+- **المسار والخطوة:** الفرعُ `wl-691-egress-write-ahead` من رأسِ التكامل `e1d129eb`.
+- **الحالةُ بعدَ العمل:** 🟨 منفَّذٌ مختبَر، غيرُ مغلقٍ حتّى الدمجِ وCI والمراجعةِ المستقلّة.
+- **ما تمَّ فعلاً:**
+  1. `src/egress/egress-gate.mjs`: بعدَ استهلاكِ التذكرةِ وقبلَ النقلِ يُكتَبُ `egress.attempted` (‏`attemptId` عشوائيّ، والجهة والعنوان والغرض والحجم والتصنيف والسياسة). إن رمى السجلُّ هنا لا يُنادى الناقلُ (‏مغلقٌ عندَ الفشل) — `EGRESS-R9`.
+  2. فشلُ النقلِ بعدَ بدئِه يُقيَّدُ `egress.refused` برمزِ `EGRESS_TRANSPORT_FAILED` مع `attemptId` و`afterAttempt: true`، فلا يُعَدُّ «لم يخرج» — `EGRESS-R5`. والنجاحُ `egress.sent` بالمعرِّفِ نفسِه. والرفضُ قبلَ النقلِ بلا قيدِ محاولةٍ كما كان.
+  3. `config/events.yaml`: عقدُ `egress.attempted` (‏النسخة 1)، و`egress.sent` إلى النسخة 2 لأنَّ `attemptId` حقلٌ إلزاميٌّ جديد (‏`guard:events` R6 يشترطُ رفعَ النسخة).
+- **الدليل:**
+  - `tests/egress/egress-write-ahead.test.mjs` ⇐ 7/7: الترتيبُ والمعرِّف، وفشلُ النقل، والسجلُّ الرامي بلا نقل، والرفضُ قبلَ النقل، والحالاتُ الثلاثُ P7/P15/P17.
+  - `tests/egress` و`tests/inference` ⇐ 119/119 قبلَ إضافةِ الحالاتِ الثلاث، بلا تخطٍّ.
+  - الطفرات (‏كلٌّ أُعيدَ بعدَها): حذفُ قيدِ المحاولة ⇐ يسقطُ 3؛ حذفُ `afterAttempt` ⇐ 1؛ نقلُ القيدِ بعدَ النقل ⇐ 2.
+  - `guard:events` و`npm run typecheck` و`npm run lint` ⇐ 0.
+- **ما لم يتمَّ ولماذا:** دوامُ السجلِّ في الإنتاجِ يتبعُ تركيبَ `egress` (‏`LIVE-81`)؛ والمتابعاتُ O-2…O-6 من #696 خارجَ هذا النطاق.
+- **الترقيم:** `WL-689` و`WL-690` محجوزانِ فجوتَين (‏طلباهما غيرُ مدموجَين) بسابقةِ `WL-529`.
+- **الديون:** `EGRESS-R5` و`EGRESS-R9` بلا تغييرٍ في الصنف. `RISK-0054 = NO-GO`.
+- **الـcommit:** على الفرع `wl-691-egress-write-ahead`.
+- **الملفات المتأثرة:**
+  - `src/egress/egress-gate.mjs`
+  - `config/events.yaml`
+  - `tests/egress/egress-write-ahead.test.mjs`
+  - `docs/roadmap/06-debt-register.md`
+  - `docs/roadmap/05-work-log.md`
+  - `PROJECT_STATUS.md`
+  - `config/work-log-ids.yaml`
+  - `docs/audit/work-log-id-map.md`
+  - `docs/HANDOFF.md`
+  - `docs/roadmap/UNIFIED_DEBT_REGISTER.md`
+  - `docs/ROOT_OF_TRUST.md`
+
 ### [2026-12-06] — WL-688 — **م2 (‏ن1): خريطةُ البصماتِ المجمَّعةُ مطبَّقةٌ حرفاً — بابُ `WL-668` موصولٌ بنقطةِ الدخول، ومصدرُ أسرارِ `LIVE-80` (‏دليلُ اعتمادِ systemd) موصولٌ بالمصادقة، و`attachGateway` الديوانِ وفقَ ش3؛ تسعُ بصماتٍ مطابقةٌ لـ§10.6، و`WL688_OWNER_AUTHORIZED`، وطفراتٌ تسقط؛ منفَّذٌ مختبَرٌ غيرُ مغلق. `RISK-0054 = NO-GO`**
 
 - **المنفِّذ:** Perplexity Computer (‏Claude Opus 5.5) بقرارِ المالكِ م2 (‏ن1) وم3 (‏B) وش3 في `docs/decisions/WL-681-owner-reviewer-decision-package.md` وتوجيهِه المؤرَّخِ 2026-12-05.

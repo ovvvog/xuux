@@ -1,0 +1,174 @@
+// ‏`EGRESS-R5` / `EGRESS-R9` (‏`WL-691`): قيدُ محاولةٍ يسبقُ النقل.
+//
+// المقيس: (١) كلُّ نقلٍ يسبقُه في السجلِّ `egress.attempted`، وخاتمتُه (‏`egress.sent` أو `egress.refused`)
+// تحملُ معرِّفَه نفسَه؛ (٢) فشلُ النقلِ بعدَ بدئِه يُقيَّدُ `afterAttempt: true` فلا يُحسَبُ «لم يخرج»؛
+// (٣) إن رمى السجلُّ عندَ قيدِ المحاولةِ لا يُنادى الناقلُ أصلاً؛ (٤) الرفضُ قبلَ النقلِ لا قيدَ محاولةٍ له.
+// ونقطةُ التفويضِ حقيقيّةٌ بحزمةِ السياساتِ الحقيقيّة.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { loadPolicyBundle } from '../../src/policy/loader.mjs';
+import { createPolicyDecisionPoint } from '../../src/policy/engine.mjs';
+import { EnforcementPoint } from '../../src/policy/enforcement-point.mjs';
+import { EGRESS_ERRORS, createEgressGate } from '../../src/egress/egress-gate.mjs';
+
+const bundle = loadPolicyBundle();
+const DESTINATIONS = [
+  {
+    id: 'federation:audit-mirror',
+    uri: 'https://audit-mirror.federation.example/ingest',
+    purpose: 'مرآة تدقيق معتمدة',
+  },
+];
+
+/**
+ * @param {{ failOn?: string }} [opts]
+ */
+function memoryLog(opts = {}) {
+  /** @type {Array<{ type: string, actor: string, payload: Record<string, unknown> }>} */
+  const events = [];
+  return {
+    events,
+    /**
+     * @param {string} type
+     * @param {string} actor
+     * @param {object} payload
+     * @returns {void}
+     */
+    append(type, actor, payload) {
+      if (opts.failOn === type) throw new Error(`السجلُّ معطَّلٌ عندَ ${type}`);
+      events.push({ type, actor, payload: /** @type {Record<string, unknown>} */ (payload) });
+    },
+  };
+}
+
+/**
+ * @param {{ transport?: (record: object) => Promise<unknown>, failOn?: string }} [deps]
+ */
+function setup(deps = {}) {
+  const log = memoryLog(deps.failOn === undefined ? {} : { failOn: deps.failOn });
+  const calls = { count: 0 };
+  const point = new EnforcementPoint({
+    decisionPoint: createPolicyDecisionPoint({ bundle }),
+    log,
+    requireIdentityGate: false,
+  });
+  const gate = createEgressGate({
+    enforcementPoint: point,
+    log,
+    destinations: DESTINATIONS,
+    quarantine: null,
+    classifier: null,
+    callsPerWindow: 30,
+    maxPayloadBytes: 1024,
+    transport: async (record) => {
+      calls.count += 1;
+      if (deps.transport !== undefined) return deps.transport(record);
+      return { status: 202 };
+    },
+  });
+  return { gate, log, calls };
+}
+
+const minister = () => ({
+  id: 'agent:minister-1',
+  role: 'role:minister',
+  kind: /** @type {const} */ ('human'),
+  state: 'active',
+  scope: 'org:interior',
+});
+
+const request = (destination = 'federation:audit-mirror') => ({
+  actor: minister(),
+  destination,
+  payload: 'سطر تدقيق',
+  classification: 'internal',
+  resourceId: 'audit:2026-12-06',
+});
+
+/** @param {Array<{ type: string }>} events */
+const egressTypes = (events) => events.map((e) => e.type).filter((t) => t.startsWith('egress.'));
+
+test('EGRESS-R9: النقلُ الناجحُ يسبقُه `egress.attempted` وخاتمتُه `egress.sent` بالمعرِّفِ نفسِه', async () => {
+  const { gate, log, calls } = setup();
+  await gate.send(request());
+  assert.equal(calls.count, 1);
+  assert.deepEqual(egressTypes(log.events), ['egress.attempted', 'egress.sent']);
+  const attempted = log.events.find((e) => e.type === 'egress.attempted');
+  const sent = log.events.find((e) => e.type === 'egress.sent');
+  assert.match(String(attempted?.payload.attemptId), /^[0-9a-f-]{36}$/);
+  assert.equal(sent?.payload.attemptId, attempted?.payload.attemptId);
+  assert.equal(attempted?.payload.destination, 'federation:audit-mirror');
+  assert.equal(attempted?.payload.bytes, Buffer.byteLength('سطر تدقيق', 'utf8'));
+  assert.ok('policyId' in (attempted?.payload ?? {}));
+});
+
+test('EGRESS-R5: فشلُ النقلِ بعدَ بدئِه ⇒ `egress.refused` بـ`afterAttempt: true` ومعرِّفِ المحاولة', async () => {
+  const { gate, log, calls } = setup({
+    transport: async () => {
+      throw new Error('انقطعَ المِقبسُ بعدَ إرسالِ الجسم');
+    },
+  });
+  await assert.rejects(gate.send(request()), (error) => {
+    assert.equal(/** @type {{ code?: string }} */ (error).code, EGRESS_ERRORS.TRANSPORT_FAILED);
+    assert.equal(
+      /** @type {{ detail: Record<string, unknown> }} */ (error).detail.afterAttempt,
+      true,
+    );
+    return true;
+  });
+  assert.equal(calls.count, 1);
+  assert.deepEqual(egressTypes(log.events), ['egress.attempted', 'egress.refused']);
+  const attempted = log.events.find((e) => e.type === 'egress.attempted');
+  const refused = log.events.find((e) => e.type === 'egress.refused');
+  assert.equal(refused?.payload.code, EGRESS_ERRORS.TRANSPORT_FAILED);
+  assert.equal(refused?.payload.afterAttempt, true);
+  assert.equal(refused?.payload.attemptId, attempted?.payload.attemptId);
+});
+
+test('EGRESS-R9: السجلُّ يرمي عندَ قيدِ المحاولة ⇒ لا يُنادى الناقلُ ولا يخرجُ بايت', async () => {
+  const { gate, log, calls } = setup({ failOn: 'egress.attempted' });
+  await assert.rejects(gate.send(request()), /السجلُّ معطَّلٌ عندَ egress.attempted/);
+  assert.equal(calls.count, 0, 'لا نقلَ بلا قيدٍ يسبقُه');
+  assert.deepEqual(egressTypes(log.events), []);
+});
+
+test('الرفضُ قبلَ النقلِ لا قيدَ محاولةٍ له ولا `afterAttempt`', async () => {
+  const { gate, log, calls } = setup();
+  await assert.rejects(gate.send(request('federation:unknown')), (error) => {
+    assert.equal(/** @type {{ code?: string }} */ (error).code, EGRESS_ERRORS.DESTINATION_UNKNOWN);
+    return true;
+  });
+  assert.equal(calls.count, 0);
+  assert.deepEqual(egressTypes(log.events), ['egress.refused']);
+  assert.equal('afterAttempt' in (log.events[0]?.payload ?? {}), false);
+});
+
+// الحالاتُ الثلاثُ في معيارِ `EGRESS-R5` (‏مِسبارُ إعادةِ مراجعةِ #692: P7/P15/P17). البوابةُ لا تميّزُ بينَها
+// بنوعِ الخطأ — كلُّ رميٍ من الناقلِ بعدَ قيدِ المحاولةِ خاتمتُه `afterAttempt: true` — فيُقاسُ ذلك لكلٍّ منها.
+/** @type {Array<[string, () => Error]>} */
+const POST_SEND_FAILURES = [
+  ['P7 مهلةٌ في منتصفِ الجسم', () => Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' })],
+  [
+    'P15 قطعُ المِقبسِ بعدَ قراءتِه',
+    () => Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }),
+  ],
+  [
+    'P17 إجهاضُ المُنادي بعدَ الإرسال',
+    () => Object.assign(new Error('aborted'), { name: 'AbortError' }),
+  ],
+];
+for (const [label, makeError] of POST_SEND_FAILURES) {
+  test(`EGRESS-R5 (${label}): قيدُ المحاولةِ قائمٌ وخاتمتُه afterAttempt`, async () => {
+    const { gate, log, calls } = setup({
+      transport: async () => {
+        throw makeError();
+      },
+    });
+    await assert.rejects(gate.send(request()));
+    assert.equal(calls.count, 1);
+    assert.deepEqual(egressTypes(log.events), ['egress.attempted', 'egress.refused']);
+    assert.equal(log.events.find((e) => e.type === 'egress.refused')?.payload.afterAttempt, true);
+  });
+}
