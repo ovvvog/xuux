@@ -172,3 +172,92 @@ for (const [label, makeError] of POST_SEND_FAILURES) {
     assert.equal(log.events.find((e) => e.type === 'egress.refused')?.payload.afterAttempt, true);
   });
 }
+
+// M1 (‏مراجعة WL-691): سجلٌّ غيرُ متزامن. الناقلُ لا يُنادى قبلَ أن يُحسَمَ وعدُ قيدِ المحاولة، ووعدٌ مرفوضٌ
+// يوقفُ النقلَ كالرميِ المتزامن. ونقطةُ التفويضِ تبقى على سجلٍّ متزامنٍ؛ المقيسُ سجلُّ البوابةِ وحدَه.
+/**
+ * @param {{ rejectAttempt?: boolean }} opts
+ */
+function asyncSetup(opts) {
+  /** @type {string[]} */
+  const timeline = [];
+  /** @type {Array<{ type: string, payload: Record<string, unknown> }>} */
+  const events = [];
+  const gateLog = {
+    /**
+     * @param {string} type
+     * @param {string} _actor
+     * @param {object} payload
+     * @returns {Promise<void>}
+     */
+    append(type, _actor, payload) {
+      timeline.push(`append-start:${type}`);
+      return new Promise((resolve, reject) => {
+        setTimeout(() => {
+          if (opts.rejectAttempt === true && type === 'egress.attempted') {
+            timeline.push(`append-rejected:${type}`);
+            reject(new Error('تعذّرَ ختمُ قيدِ المحاولة'));
+            return;
+          }
+          events.push({ type, payload: /** @type {Record<string, unknown>} */ (payload) });
+          timeline.push(`append-durable:${type}`);
+          resolve();
+        }, 5);
+      });
+    },
+  };
+  const calls = { count: 0 };
+  const point = new EnforcementPoint({
+    decisionPoint: createPolicyDecisionPoint({ bundle }),
+    log: memoryLog(),
+    requireIdentityGate: false,
+  });
+  const gate = createEgressGate({
+    enforcementPoint: point,
+    log: gateLog,
+    destinations: DESTINATIONS,
+    quarantine: null,
+    classifier: null,
+    callsPerWindow: 30,
+    maxPayloadBytes: 1024,
+    transport: async () => {
+      calls.count += 1;
+      timeline.push('transport');
+      return { status: 202 };
+    },
+  });
+  return { gate, timeline, events, calls };
+}
+
+test('EGRESS-R9 (M1): سجلٌّ غيرُ متزامن ⇒ النقلُ يبدأُ بعدَ أن يدومَ قيدُ المحاولة لا قبلَه', async () => {
+  const { gate, timeline, calls } = asyncSetup({});
+  await gate.send(request());
+  assert.equal(calls.count, 1);
+  const durable = timeline.indexOf('append-durable:egress.attempted');
+  const transport = timeline.indexOf('transport');
+  assert.ok(durable >= 0, 'قيدُ المحاولةِ دامَ');
+  assert.ok(transport > durable, `النقلُ بعدَ دوامِ القيد: ${timeline.join(' → ')}`);
+});
+
+test('EGRESS-R9 (M1): وعدُ قيدِ المحاولةِ مرفوض ⇒ لا يُنادى الناقلُ', async () => {
+  const { gate, timeline, events, calls } = asyncSetup({ rejectAttempt: true });
+  await assert.rejects(gate.send(request()), /تعذّرَ ختمُ قيدِ المحاولة/);
+  assert.equal(calls.count, 0, 'لا نقلَ بلا قيدٍ دائمٍ يسبقُه');
+  assert.equal(timeline.includes('transport'), false);
+  assert.deepEqual(egressTypes(events), []);
+});
+
+// M2 (‏مراجعة WL-691): قيدُ المحاولةِ لا يحملُ الحمولةَ ولا الغلافَ ولا الترويسات.
+test('EGRESS-R9 (M2): قيدُ المحاولةِ خالٍ من الحمولةِ والغلاف', async () => {
+  const { gate, log } = setup();
+  const secret = 'حمولةٌ-سرّيّةٌ-لا-تُقيَّد-7f3a';
+  await gate.send({ ...request(), payload: secret, envelope: { headers: { authorization: 'Bearer غلافٌ-سرّيّ-91c2' } } });
+  const attempted = log.events.find((e) => e.type === 'egress.attempted');
+  assert.ok(attempted !== undefined);
+  const serialized = JSON.stringify(attempted.payload);
+  assert.equal(serialized.includes(secret), false, 'الحمولةُ غائبة');
+  assert.equal(serialized.includes('غلافٌ-سرّيّ-91c2'), false, 'الغلافُ غائب');
+  for (const key of ['payload', 'envelope', 'headers']) {
+    assert.equal(key in attempted.payload, false, `لا مفتاحَ ${key}`);
+  }
+});

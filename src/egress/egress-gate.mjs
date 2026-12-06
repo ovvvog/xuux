@@ -513,8 +513,10 @@ export class EgressGate {
     // ‏`EGRESS-R9`/`EGRESS-R5` (‏`WL-691`): قيدُ محاولةٍ يُكتَبُ **قبلَ** النقل. فإن رمى السجلُّ هنا لا يخرجُ
     // بايتٌ (‏مغلقٌ عندَ الفشل)، وكلُّ بايتٍ خرجَ له قيدٌ يسبقُه ولو فشلَ ما بعدَه. ومعرِّفُ المحاولةِ يربطُ
     // القيدَ بخاتمتِه: `egress.sent` أو `egress.refused` بـ`afterAttempt: true` (‏ربّما وصلَ الطلبُ إلى الجهة).
+    // M1 (‏مراجعة WL-691): يُنتظَرُ القيدُ فإن كانَ السجلُّ غيرَ متزامنٍ (‏`createSealedEventSink` أو سجلٌّ يعيدُ
+    // وعداً) لا يبدأُ النقلُ قبلَ أن يدومَ القيد، ووعدٌ مرفوضٌ يوقفُه كما يوقفُه الرميُ المتزامن.
     const attemptId = randomUUID();
-    this.#log.append('egress.attempted', actorId, {
+    await this.#log.append('egress.attempted', actorId, {
       attemptId,
       destination: destination.id,
       uri: destination.uri,
