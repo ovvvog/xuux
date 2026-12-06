@@ -12,6 +12,7 @@ import { loadPolicyBundle } from '../../src/policy/loader.mjs';
 import { createPolicyDecisionPoint } from '../../src/policy/engine.mjs';
 import { EnforcementPoint } from '../../src/policy/enforcement-point.mjs';
 import { EGRESS_ERRORS, createEgressGate } from '../../src/egress/egress-gate.mjs';
+import { createSealedEventSink } from '../../src/root-of-trust/production-runtime.mjs';
 
 const bundle = loadPolicyBundle();
 const DESTINATIONS = [
@@ -264,4 +265,102 @@ test('EGRESS-R9 (M2): قيدُ المحاولةِ خالٍ من الحمولةِ
   for (const key of ['payload', 'envelope', 'headers']) {
     assert.equal(key in attempted.payload, false, `لا مفتاحَ ${key}`);
   }
+});
+
+// B1 (‏إعادةُ مراجعةِ WL-691 على `1c29bb40`): بالمصرِفِ الحقيقيِّ `createSealedEventSink` فوقَ سجلٍّ مختومٍ
+// وهميٍّ بتأخير. المصرِفُ يُرجِعُ قبلَ الختم، فالبوابةُ ترفضُه عندَ البناء؛ والسجلُّ المختومُ نفسُه يُختَمُ به
+// قيدُ المحاولةِ ويُنتظَرُ قبلَ النقل، وفشلُ ختمِه يوقفُ النقلَ لا يظهرُ عندَ `drain` بعدَه.
+/**
+ * @param {string[]} timeline
+ * @param {{ failAttempt?: boolean }} [opts]
+ */
+function fakeSealedLog(timeline, opts = {}) {
+  return {
+    /** @returns {never} */
+    append() {
+      throw new Error('السجلُّ المختومُ يرفضُ append المتزامن');
+    },
+    /**
+     * @param {string} type
+     * @returns {Promise<{ type: string }>}
+     */
+    appendSealed(type) {
+      return new Promise((resolve, reject) => {
+        setTimeout(() => {
+          if (opts.failAttempt === true && type === 'egress.attempted') {
+            timeline.push(`seal-fail:${type}`);
+            reject(new Error('فشلَ ختمُ قيدِ المحاولة'));
+            return;
+          }
+          timeline.push(`sealed:${type}`);
+          resolve({ type });
+        }, 10);
+      });
+    },
+  };
+}
+
+/**
+ * @param {object} log
+ * @param {string[]} timeline
+ * @param {{ count: number }} calls
+ */
+function gateOn(log, timeline, calls) {
+  return createEgressGate({
+    enforcementPoint: new EnforcementPoint({
+      decisionPoint: createPolicyDecisionPoint({ bundle }),
+      log: memoryLog(),
+      requireIdentityGate: false,
+    }),
+    log: /** @type {{ append: (type: string, actor: string, payload: object) => unknown }} */ (log),
+    destinations: DESTINATIONS,
+    quarantine: null,
+    classifier: null,
+    callsPerWindow: 30,
+    maxPayloadBytes: 1024,
+    transport: async () => {
+      calls.count += 1;
+      timeline.push('transport');
+      throw new Error('توقّفَ المِسبارُ بعدَ النقل');
+    },
+  });
+}
+
+test('EGRESS-R9 (B1): مصرِفُ الختمِ المؤجَّلُ الحقيقيُّ مرفوضٌ عندَ بناءِ البوابة', () => {
+  /** @type {string[]} */
+  const timeline = [];
+  const sink = createSealedEventSink(
+    /** @type {Parameters<typeof createSealedEventSink>[0]} */ (
+      /** @type {unknown} */ (fakeSealedLog(timeline))
+    ),
+  );
+  assert.throws(
+    () => gateOn(sink, timeline, { count: 0 }),
+    (error) => {
+      assert.equal(/** @type {{ code?: string }} */ (error).code, EGRESS_ERRORS.DEPENDENCY_MISSING);
+      assert.match(String(/** @type {Error} */ (error).message), /drain/);
+      return true;
+    },
+  );
+});
+
+test('EGRESS-R9 (B1): سجلٌّ مختوم ⇒ قيدُ المحاولةِ يُختَمُ بـappendSealed قبلَ النقل', async () => {
+  /** @type {string[]} */
+  const timeline = [];
+  const calls = { count: 0 };
+  const gate = gateOn(fakeSealedLog(timeline), timeline, calls);
+  // الناقلُ يرمي عمداً فتنتهي المحاولةُ عندَ أوّلِ append متزامن (‏خاتمةُ الرفض)؛ المقيسُ الترتيبُ قبلَها.
+  await assert.rejects(gate.send(request()));
+  assert.equal(calls.count, 1);
+  assert.deepEqual(timeline.slice(0, 2), ['sealed:egress.attempted', 'transport']);
+});
+
+test('EGRESS-R9 (B1): فشلُ ختمِ قيدِ المحاولة ⇒ لا نقلَ ويرفضُ send نفسُه', async () => {
+  /** @type {string[]} */
+  const timeline = [];
+  const calls = { count: 0 };
+  const gate = gateOn(fakeSealedLog(timeline, { failAttempt: true }), timeline, calls);
+  await assert.rejects(gate.send(request()), /فشلَ ختمُ قيدِ المحاولة/);
+  assert.equal(calls.count, 0);
+  assert.deepEqual(timeline, ['seal-fail:egress.attempted']);
 });

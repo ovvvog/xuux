@@ -201,6 +201,7 @@ export class EgressGate {
   /** @type {import('../data/classification.mjs').ClassificationLattice} */ #lattice;
   /** @type {import('../policy/enforcement-point.mjs').EnforcementPoint} */ #enforcementPoint;
   /** @type {{ append: (type: string, actor: string, payload: object) => unknown }} */ #log;
+  /** @type {(type: string, actor: string, payload: object) => unknown} قيدُ المحاولة: `appendSealed` إن وُجِد وإلا `append` (‏`WL-691`/B1) */ #appendAttempt;
   /** @type {(record: { destination: EgressDestination, bytes: number, payload: string | Uint8Array, envelope?: Record<string, unknown> }) => Promise<unknown>} */ #transport;
   /** @type {import('../governance/quarantine.mjs').QuarantineReporter | null} */ #quarantine;
   /** @type {number} */ #callsPerWindow;
@@ -257,7 +258,28 @@ export class EgressGate {
     this.#classifier = classifier;
     this.#lattice = lattice ?? loadClassificationLattice();
     this.#enforcementPoint = enforcementPoint;
+    // B1 (‏إعادةُ مراجعةِ WL-691 على `1c29bb40`): مصرِفُ الختمِ (‏`createSealedEventSink`) يُرجِعُ `append` بعدَ
+    // الإدراجِ في طابورِه لا بعدَ الختم، فقيدُ المحاولةِ عبرَه لا يسبقُ النقلَ دواماً، وفشلُ ختمِه لا يظهرُ إلا
+    // عندَ `drain`. فسجلٌّ له `drain` بلا `appendSealed` يُرفَضُ عندَ البناء؛ وسجلٌّ له `appendSealed` يُختَمُ
+    // قيدُ محاولتِه به ويُنتظَر.
+    const sealedLog = /** @type {{ drain?: unknown, appendSealed?: unknown }} */ (log);
+    if (typeof sealedLog.drain === 'function' && typeof sealedLog.appendSealed !== 'function') {
+      throw new EgressError(
+        EGRESS_ERRORS.DEPENDENCY_MISSING,
+        'سجلُّ بوابةِ الخروجِ مصرِفٌ مؤجَّلُ الختم (‏`drain` بلا `appendSealed`): قيدُ المحاولةِ عبرَه لا يدومُ قبلَ النقل. مرِّرِ السجلَّ المختومَ نفسَه أو سجلّاً متزامناً.',
+      );
+    }
     this.#log = log;
+    this.#appendAttempt =
+      typeof sealedLog.appendSealed === 'function'
+        ? /** @type {(type: string, actor: string, payload: object) => unknown} */ (
+            sealedLog.appendSealed
+          ).bind(log)
+        : (
+            /** @type {string} */ type,
+            /** @type {string} */ actor,
+            /** @type {object} */ payload,
+          ) => log.append(type, actor, payload);
     this.#transport = transport;
     this.#quarantine = quarantine;
     this.#callsPerWindow = callsPerWindow;
@@ -513,10 +535,10 @@ export class EgressGate {
     // ‏`EGRESS-R9`/`EGRESS-R5` (‏`WL-691`): قيدُ محاولةٍ يُكتَبُ **قبلَ** النقل. فإن رمى السجلُّ هنا لا يخرجُ
     // بايتٌ (‏مغلقٌ عندَ الفشل)، وكلُّ بايتٍ خرجَ له قيدٌ يسبقُه ولو فشلَ ما بعدَه. ومعرِّفُ المحاولةِ يربطُ
     // القيدَ بخاتمتِه: `egress.sent` أو `egress.refused` بـ`afterAttempt: true` (‏ربّما وصلَ الطلبُ إلى الجهة).
-    // M1 (‏مراجعة WL-691): يُنتظَرُ القيدُ فإن كانَ السجلُّ غيرَ متزامنٍ (‏`createSealedEventSink` أو سجلٌّ يعيدُ
-    // وعداً) لا يبدأُ النقلُ قبلَ أن يدومَ القيد، ووعدٌ مرفوضٌ يوقفُه كما يوقفُه الرميُ المتزامن.
+    // M1/B1 (‏مراجعة WL-691): يُنتظَرُ القيد. يحمي السجلَّ الذي يرمي متزامناً، والذي يُرجِعُ وعداً لا يُحسَمُ إلا
+    // بعدَ الدوام (‏`appendSealed` المختوم)؛ ووعدٌ مرفوضٌ يوقفُ النقل. ومصرِفُ الختمِ المؤجَّلُ مرفوضٌ عندَ البناء.
     const attemptId = randomUUID();
-    await this.#log.append('egress.attempted', actorId, {
+    await this.#appendAttempt('egress.attempted', actorId, {
       attemptId,
       destination: destination.id,
       uri: destination.uri,
