@@ -251,16 +251,16 @@ test('EGRESS-R9 (M1): وعدُ قيدِ المحاولةِ مرفوض ⇒ لا �
 // M2 (‏مراجعة WL-691): قيدُ المحاولةِ لا يحملُ الحمولةَ ولا الغلافَ ولا الترويسات.
 test('EGRESS-R9 (M2): قيدُ المحاولةِ خالٍ من الحمولةِ والغلاف', async () => {
   const { gate, log } = setup();
-  const secret = 'حمولةٌ-سرّيّةٌ-لا-تُقيَّد-7f3a';
+  const payloadMarker = 'حمولةٌ-سرّيّةٌ-لا-تُقيَّد-7f3a';
   await gate.send({
     ...request(),
-    payload: secret,
+    payload: payloadMarker,
     envelope: { headers: { authorization: 'Bearer غلافٌ-سرّيّ-91c2' } },
   });
   const attempted = log.events.find((e) => e.type === 'egress.attempted');
   assert.ok(attempted !== undefined);
   const serialized = JSON.stringify(attempted.payload);
-  assert.equal(serialized.includes(secret), false, 'الحمولةُ غائبة');
+  assert.equal(serialized.includes(payloadMarker), false, 'الحمولةُ غائبة');
   assert.equal(serialized.includes('غلافٌ-سرّيّ-91c2'), false, 'الغلافُ غائب');
   for (const key of ['payload', 'envelope', 'headers']) {
     assert.equal(key in attempted.payload, false, `لا مفتاحَ ${key}`);
