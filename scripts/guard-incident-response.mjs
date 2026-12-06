@@ -52,6 +52,10 @@
  *   R11: ملفّاتُ المسارِ والاختبارِ موجودة، **واختبارُ القبولِ يقرأ ملفَّ
  *        السجلِّ من القرص** (`readFileSync`) ويُنادي `publishReview(` — فمعيارُ
  *        «تقريرِ مراجعةٍ موثَّق» لا يُقاس بنصٍّ يُقرأ في حاجزٍ بل بسلوكٍ يُشغَّل.
+ *   R12: كلُّ قناةِ تنبيهٍ لها نقطةُ تسليمٍ مُعلَنة.
+ *   R13: (‏`WL-687`) **منفِّذُ التمرينِ موجودٌ ومُشغَّلٌ ولا قناةَ خارجيّةَ فيه**: `scripts/incident-drill.mjs`
+ *        ومكتبتُه موجودان بلا وحدةِ شبكةٍ ولا مَدخلٍ قياسيٍّ ولا عَلَمِ تخطٍّ، و`package.json` يُعلِنُ
+ *        `incident:drill`، واختبارُه يُناديه عمليّةً ابنةً ويقرأُ قيدَ `incident.drill.completed`.
  *
  * **حدٌّ معلَن أول:** الحاجزُ يقرأ النصَّ والوثيقةَ ولا يرفع تنبيهاً ولا يقيس
  * مهلةً؛ ومعيارُ القبولِ («تمرين: تنبيهٌ ⇒ استجابةٌ ⇒ تقريرُ مراجعةٍ موثَّق»)
@@ -408,6 +412,65 @@ if (policy !== null) {
     }
   } else {
     violations.push('R12: delivery.endpoints section missing.');
+  }
+}
+
+// ── R13: منفِّذُ التمرينِ (‏WL-687) ──
+{
+  const FORBIDDEN = [
+    'node:http',
+    'node:https',
+    'node:net',
+    'node:tls',
+    'node:dgram',
+    'readline',
+    'process.stdin',
+    'fetch(',
+    'smtp',
+    'telegram',
+    '--skip',
+    '--force',
+  ];
+  for (const relative of ['scripts/incident-drill.mjs', 'scripts/lib/incident-drill-facts.mjs']) {
+    const text = readOrEmpty(relative);
+    if (text === '') {
+      violations.push(
+        `R13: الملفُّ ${relative} غائبٌ — ومسارٌ بلا منفِّذٍ يُشغَّلُ بأمرٍ واحدٍ تمرينٌ لا يقعُ إلا في الاختبار.`,
+      );
+      continue;
+    }
+    const lowered = text.toLowerCase();
+    for (const needle of FORBIDDEN) {
+      if (lowered.includes(needle)) {
+        violations.push(
+          `R13: ${relative} يحوي «${needle}» — والتمرينُ بلا قناةٍ خارجيّةٍ ولا مُدخلَةِ إنسانٍ ولا عَلَمِ تخطٍّ.`,
+        );
+      }
+    }
+  }
+  const pkg = readOrEmpty('package.json');
+  if (!pkg.includes('"incident:drill": "node scripts/incident-drill.mjs"')) {
+    violations.push(
+      'R13: package.json لا يُعلِنُ «incident:drill» — والمنفِّذُ يُشغَّلُ بأمرٍ معلَنٍ كنظائرِه.',
+    );
+  }
+  const drillTest = readOrEmpty('tests/incident-response/incident-drill.test.mjs');
+  if (drillTest === '') {
+    violations.push('R13: tests/incident-response/incident-drill.test.mjs غائب.');
+  } else {
+    for (const needle of [
+      'node:child_process',
+      'scripts/incident-drill.mjs',
+      'status',
+      'incident.drill.completed',
+      'delivered',
+    ]) {
+      if (!drillTest.includes(needle)) {
+        violations.push(
+          `R13: اختبارُ المنفِّذِ لا يحوي «${needle}» — ورمزُ الخروجِ والقيدُ يُقاسانِ من عمليّةٍ ابنةٍ ومن القرص.`,
+        );
+      }
+    }
   }
 }
 

@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://xuux.local/schemas/incident-drill.schema.json",
+  "title": "عقد تمرين الاستجابة للحوادث — WL-687 (WL-673/T2)",
+  "description": "يُعلن أحكامَ التمرينِ ورموزَ خروجِها (0/78/79)، والجذورَ والدفتر، والسيناريوهاتِ بعطبِها ونوبتِها وقواعدِها المتوقَّعة، والمناوبينَ المسمَّينَ لكلِّ دور (مدخلُ المالك م8)، وأنّ الإبلاغَ بلا قناةٍ خارجيّة.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "statement",
+    "verdicts",
+    "source",
+    "ledger",
+    "scenarios",
+    "staffing",
+    "notification"
+  ],
+  "$defs": {
+    "relPath": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._/-]+$",
+      "minLength": 1
+    },
+    "eventName": {
+      "type": "string",
+      "pattern": "^incident\\.drill\\.[a-z]+$"
+    },
+    "text": {
+      "type": "string",
+      "minLength": 20
+    }
+  },
+  "properties": {
+    "version": { "type": "integer", "const": 1 },
+    "statement": { "$ref": "#/$defs/text" },
+    "verdicts": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "exitCode", "meaning"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "enum": ["incident:drilled", "incident:precondition-missing", "incident:failed"]
+          },
+          "exitCode": { "type": "integer", "enum": [0, 78, 79] },
+          "meaning": { "$ref": "#/$defs/text" }
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["stateRoot", "runsDir"],
+      "properties": {
+        "stateRoot": { "$ref": "#/$defs/relPath" },
+        "runsDir": { "$ref": "#/$defs/relPath" }
+      }
+    },
+    "ledger": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "lastDrillPath", "completedEvent", "refusedEvent"],
+      "properties": {
+        "path": { "$ref": "#/$defs/relPath" },
+        "lastDrillPath": { "$ref": "#/$defs/relPath" },
+        "completedEvent": { "$ref": "#/$defs/eventName" },
+        "refusedEvent": { "$ref": "#/$defs/eventName" }
+      }
+    },
+    "scenarios": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "fault", "shift", "expectRules", "purpose"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^scenario:[a-z][a-z-]*[a-z]$" },
+          "fault": { "type": "string", "enum": ["refusal", "slow", "silence"] },
+          "shift": { "type": "string", "pattern": "^shift:[a-z][a-z-]*[a-z]$" },
+          "expectRules": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "type": "string", "pattern": "^alert:[a-z][a-z-]*[a-z]$" }
+          },
+          "purpose": { "$ref": "#/$defs/text" }
+        }
+      }
+    },
+    "staffing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ownerInput", "onCall"],
+      "properties": {
+        "ownerInput": { "type": "string", "minLength": 1 },
+        "onCall": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["contact", "person"],
+            "properties": {
+              "contact": { "type": "string", "pattern": "^contact:[a-z][a-z-]*[a-z]$" },
+              "person": {
+                "description": "اسمُ الشخصِ المناوبِ لهذا الدور — مدخلُ المالك وحدَه؛ null حتى يُسمّيه.",
+                "type": ["string", "null"],
+                "minLength": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "notification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["externalChannel", "statement"],
+      "properties": {
+        "externalChannel": { "type": "string", "const": "none" },
+        "statement": { "$ref": "#/$defs/text" }
+      }
+    }
+  }
+}
