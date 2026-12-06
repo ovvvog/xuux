@@ -31,7 +31,12 @@ import {
   computeScopeDigest,
   loadScopeExclusionsAt,
 } from '../../scripts/lib/skip-baseline-scope.mjs';
-import { checkScopeDrift, classifyTriggerJobs, EXIT } from '../../scripts/check-scope-drift.mjs';
+import {
+  checkScopeDrift,
+  classifyTriggerJobs,
+  CI_JOB_NAMES,
+  EXIT,
+} from '../../scripts/check-scope-drift.mjs';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 const SCRIPT = path.join(REPO_ROOT, 'scripts', 'check-scope-drift.mjs');
@@ -82,15 +87,61 @@ function runCli(cwd, args = []) {
 }
 
 /**
- * وظائفُ تشغيلةِ CI كما تُعيدُها الواجهةُ.
+ * وظائفُ تشغيلةِ CI كما تُعيدُها الواجهةُ — **بشكلِ `ci.yml` منذُ `WL-685`:** الحزمةُ في `validate`
+ * (‏`CI_JOB_NAMES.suite`)، ومحاكي TPM في `tpm-sim`، و«فحص الجودة الكامل» وظيفةُ الحكمِ تسقطُ تبعاً.
  *
  * @param {Array<[string, string]>} validateSteps
- * @param {{ preflight?: string, validate?: string }} [c]
+ * @param {{ preflight?: string, validate?: string, tpm?: string }} [c]
  */
 function jobs(validateSteps, c = {}) {
+  const validate = c.validate ?? 'failure';
+  const tpm = c.tpm ?? 'success';
+  const gate = validate === 'success' && tpm === 'success' ? 'success' : 'failure';
   return {
     jobs: [
       { name: 'فحص العدّاء المسبق (LIVE-18)', conclusion: c.preflight ?? 'success', steps: [] },
+      {
+        name: CI_JOB_NAMES.suite,
+        conclusion: validate,
+        steps: validateSteps.map(([name, conclusion]) => ({ name, conclusion })),
+      },
+      {
+        name: 'اختبارات محاكي TPM على swtpm (WL-374 · WL-685) — وظيفة متوازية',
+        conclusion: tpm,
+        steps: [
+          {
+            name: 'اختبارات محاكي TPM على swtpm (WL-374) — دليل محاكاة لا عتاد',
+            conclusion: tpm,
+          },
+        ],
+      },
+      {
+        name: 'فحص الجودة الكامل',
+        conclusion: gate,
+        steps: [
+          { name: 'جلب ملف الحكم وحده', conclusion: 'success' },
+          { name: CI_JOB_NAMES.verdictStep, conclusion: gate },
+        ],
+      },
+      {
+        name: 'تقرير البوابتين G0 و G1',
+        conclusion: gate,
+        steps: [{ name: 'خلاصة النتيجة', conclusion: gate }],
+      },
+    ],
+  };
+}
+
+/**
+ * الشكلُ **قبلَ `WL-685`**: «فحص الجودة الكامل» هو `validate` نفسُها بخطواتِها، والمحاكي خطوةٌ فيها.
+ * يبقى المرشحُ صحيحاً عليه لأنّ تشغيلةً قديمةً قد تُحرِّكُ السيرَ بعدَ الدمج.
+ *
+ * @param {Array<[string, string]>} validateSteps
+ * @param {{ validate?: string }} [c]
+ */
+function legacyJobs(validateSteps, c = {}) {
+  return {
+    jobs: [
       {
         name: 'فحص الجودة الكامل',
         conclusion: c.validate ?? 'failure',
@@ -255,11 +306,59 @@ describe('مرشحُ موضعِ السقوطِ (classifyTriggerJobs)', () => {
 
   it('م٨ — أسماءُ المرشحِ حاضرةٌ فعلاً في `ci.yml` (لا مرشحَ على أسماءٍ مُتخيَّلةٍ)', () => {
     const ci = parseYaml(readFileSync(path.join(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8'));
-    assert.equal(ci.jobs.validate.name, 'فحص الجودة الكامل');
+    assert.equal(ci.jobs.validate.name, CI_JOB_NAMES.suite);
+    assert.equal(ci.jobs['quality-gate'].name, CI_JOB_NAMES.requiredGate);
+    assert.equal(CI_JOB_NAMES.requiredGate, 'فحص الجودة الكامل');
+    assert.ok(
+      ci.jobs['quality-gate'].steps.some(
+        (/** @type {{ name?: string }} */ s) => s.name === CI_JOB_NAMES.verdictStep,
+      ),
+      'خطوةُ الحكمِ المستثناةُ حاضرةٌ باسمِها',
+    );
     assert.match(ci.jobs['gate-report'].name, /^تقرير البوابتين/);
     const names = ci.jobs.validate.steps.map((/** @type {{ name?: string }} */ s) => s.name ?? '');
     assert.ok(names.includes('الاختبارات'));
     assert.ok(names.some((/** @type {string} */ n) => n.startsWith('حاجز خطّ أساس التخطّي')));
+  });
+
+  it('م٩ — WL-685: سقوطُ وظيفةِ محاكي TPM ⇒ غيرُ مؤهَّلٍ (‏ليست موضعَ إخفاقٍ ذاتيّ)', () => {
+    const v = classifyTriggerJobs(
+      jobs([['الاختبارات', 'success']], { validate: 'success', tpm: 'failure' }),
+    );
+    assert.equal(v.eligible, false);
+    assert.match(v.reason, /SCOPE_DRIFT_FOREIGN_TRIGGER/);
+    assert.match(v.reason, /محاكي TPM/);
+    const both = classifyTriggerJobs(jobs([['الاختبارات', 'failure']], { tpm: 'cancelled' }));
+    assert.equal(both.eligible, false, 'سقوطُ الاختباراتِ معَ إلغاءِ المحاكي أجنبيٌّ كذلك');
+  });
+
+  it('م١٠ — WL-685: سقوطُ خطوةِ الحكمِ تبعٌ لا سبب، وسقوطُ غيرِها في وظيفةِ الحكمِ أجنبيّ', () => {
+    // السقوطُ في الاختباراتِ وحدَها، والحكمُ ساقطٌ تبعاً ⇒ مؤهَّل.
+    assert.equal(classifyTriggerJobs(jobs([['الاختبارات', 'failure']])).eligible, true);
+    // الحكمُ ساقطٌ وحدَه بلا سقوطٍ في غيرِه ⇒ لا سقوطَ ذاتيّاً.
+    const lone = jobs([], { validate: 'success' });
+    const loneGate = /** @type {any} */ (lone.jobs[3]);
+    loneGate.conclusion = 'failure';
+    loneGate.steps[1].conclusion = 'failure';
+    const v = classifyTriggerJobs(lone);
+    assert.equal(v.eligible, false);
+    assert.match(v.reason, /SCOPE_DRIFT_NO_SELF_FAILURE/);
+    // خطوةُ الجلبِ في وظيفةِ الحكمِ ساقطةٌ ⇒ أجنبيّ.
+    const checkout = jobs([['الاختبارات', 'failure']]);
+    /** @type {any} */ (checkout.jobs[3]).steps[0].conclusion = 'failure';
+    assert.match(classifyTriggerJobs(checkout).reason, /SCOPE_DRIFT_FOREIGN_TRIGGER/);
+  });
+
+  it('م١١ — WL-685: الشكلُ القديمُ («فحص الجودة الكامل» بخطواتِه) يُحكَمُ عليه كما كان', () => {
+    assert.equal(classifyTriggerJobs(legacyJobs([['الاختبارات', 'failure']])).eligible, true);
+    const foreign = classifyTriggerJobs(legacyJobs([['فحص الأنواع (TypeScript)', 'failure']]));
+    assert.equal(foreign.eligible, false);
+    assert.match(foreign.reason, /TypeScript/);
+    const sim = classifyTriggerJobs(
+      legacyJobs([['اختبارات محاكي TPM على swtpm (WL-374) — دليل محاكاة لا عتاد', 'failure']]),
+    );
+    assert.equal(sim.eligible, false);
+    assert.equal(classifyTriggerJobs(legacyJobs([])).retryable, true);
   });
 });
 
