@@ -13,6 +13,7 @@ import { createPolicyDecisionPoint } from '../../src/policy/engine.mjs';
 import { EnforcementPoint } from '../../src/policy/enforcement-point.mjs';
 import { EGRESS_ERRORS, createEgressGate } from '../../src/egress/egress-gate.mjs';
 import { createSealedEventSink } from '../../src/root-of-trust/production-runtime.mjs';
+import { sealedAudit } from '../../src/root-of-trust/sealed-audit.mjs';
 
 const bundle = loadPolicyBundle();
 const DESTINATIONS = [
@@ -363,4 +364,35 @@ test('EGRESS-R9 (B1): فشلُ ختمِ قيدِ المحاولة ⇒ لا نق�
   await assert.rejects(gate.send(request()), /فشلَ ختمُ قيدِ المحاولة/);
   assert.equal(calls.count, 0);
   assert.deepEqual(timeline, ['seal-fail:egress.attempted']);
+});
+
+// N-1 (‏إعادةُ مراجعةِ WL-691 على `ac166b5b`): المحوِّلُ الحقيقيُّ `sealedAudit` هو ما تقترحُه رسالةُ الرفض.
+// به يُختَمُ قيدُ المحاولةِ قبلَ النقل، والخاتمةُ `egress.sent` تُختَمُ بعدَه بترتيبِها عندَ `flush`.
+test('EGRESS-R9 (N-1): بالمحوِّلِ الحقيقيِّ sealedAudit ⇒ ختمُ المحاولةِ ثمّ النقلُ ثمّ ختمُ الخاتمة', async () => {
+  /** @type {string[]} */
+  const timeline = [];
+  const audit = sealedAudit(fakeSealedLog(timeline));
+  const calls = { count: 0 };
+  const gate = createEgressGate({
+    enforcementPoint: new EnforcementPoint({
+      decisionPoint: createPolicyDecisionPoint({ bundle }),
+      log: memoryLog(),
+      requireIdentityGate: false,
+    }),
+    log: audit,
+    destinations: DESTINATIONS,
+    quarantine: null,
+    classifier: null,
+    callsPerWindow: 30,
+    maxPayloadBytes: 1024,
+    transport: async () => {
+      calls.count += 1;
+      timeline.push('transport');
+      return { status: 202 };
+    },
+  });
+  await gate.send(request());
+  await audit.flush();
+  assert.equal(calls.count, 1);
+  assert.deepEqual(timeline, ['sealed:egress.attempted', 'transport', 'sealed:egress.sent']);
 });

@@ -8,10 +8,10 @@
   2. فشلُ النقلِ بعدَ بدئِه يُقيَّدُ `egress.refused` برمزِ `EGRESS_TRANSPORT_FAILED` مع `attemptId` و`afterAttempt: true`، فلا يُعَدُّ «لم يخرج» — `EGRESS-R5`. والنجاحُ `egress.sent` بالمعرِّفِ نفسِه. والرفضُ قبلَ النقلِ بلا قيدِ محاولةٍ كما كان.
   3. `config/events.yaml`: عقدُ `egress.attempted` (‏النسخة 1)، و`egress.sent` إلى النسخة 2 لأنَّ `attemptId` حقلٌ إلزاميٌّ جديد (‏`guard:events` R6 يشترطُ رفعَ النسخة).
 - **الدليل:**
-  - `tests/egress/egress-write-ahead.test.mjs` ⇐ 13/13: الترتيبُ والمعرِّف، وفشلُ النقل، والسجلُّ الرامي بلا نقل، والرفضُ قبلَ النقل، والحالاتُ الثلاثُ P7/P15/P17، وسجلٌّ غيرُ متزامنٍ (‏النقلُ بعدَ دوامِ القيد، ووعدٌ مرفوضٌ بلا نقل — M1)، وخلوُّ القيدِ من الحمولةِ والغلاف (‏M2)، والمصرِفُ الحقيقيُّ `createSealedEventSink` مرفوضٌ عندَ البناء، والسجلُّ المختومُ يُختَمُ قبلَ النقلِ وفشلُ ختمِه بلا نقل (‏B1).
-  - `tests/egress` و`tests/inference` مع `tests/root-of-trust/sealed-event-sink-pending.test.mjs` ⇐ 131/131 بلا تخطٍّ.
+  - `tests/egress/egress-write-ahead.test.mjs` ⇐ 14/14: الترتيبُ والمعرِّف، وفشلُ النقل، والسجلُّ الرامي بلا نقل، والرفضُ قبلَ النقل، والحالاتُ الثلاثُ P7/P15/P17، وسجلٌّ غيرُ متزامنٍ (‏النقلُ بعدَ دوامِ القيد، ووعدٌ مرفوضٌ بلا نقل — M1)، وخلوُّ القيدِ من الحمولةِ والغلاف (‏M2)، والمصرِفُ الحقيقيُّ `createSealedEventSink` مرفوضٌ عندَ البناء، والسجلُّ المختومُ يُختَمُ قبلَ النقلِ وفشلُ ختمِه بلا نقل (‏B1)، وبالمحوِّلِ الحقيقيِّ `sealedAudit` ختمُ المحاولةِ ثمّ النقلُ ثمّ ختمُ الخاتمة (‏N-1).
+  - `tests/egress` و`tests/inference` مع `tests/root-of-trust/sealed-event-sink-pending.test.mjs` ⇐ 132/132 بلا تخطٍّ.
   - الطفرات (‏كلٌّ أُعيدَ بعدَها): حذفُ قيدِ المحاولة ⇐ يسقطُ 3؛ حذفُ `afterAttempt` ⇐ 1؛ نقلُ القيدِ بعدَ النقل ⇐ 2؛ حذفُ `await` عن القيد ⇐ 2؛ إدراجُ الحمولةِ في القيد ⇐ 1؛ إسقاطُ رفضِ المصرِفِ المؤجَّل ⇐ 1؛ قيدُ المحاولةِ بـ`append` بدلَ `appendSealed` ⇐ 2.
-  - المراجعةُ المستقلّة (‏آليّةٌ تقنيّة، لا موافقةٌ بشريّة) على `d1f9ca75`: موافقةٌ بشروط بلا مانع؛ نسختُها `docs/reviews/WL-691/sovereignty-d1f9ca75.md`. وإعادتُها على `1c29bb40`: تغييراتٌ مطلوبةٌ بـB1 وحده (‏ادّعاءُ حمايةِ المصرِفِ المؤجَّل)، عولجَ بالخيارِ الأقوى؛ نسختُها `docs/reviews/WL-691/sovereignty-rereview-1c29bb40.md`.
+  - المراجعةُ المستقلّة (‏آليّةٌ تقنيّة، لا موافقةٌ بشريّة) على `d1f9ca75`: موافقةٌ بشروط بلا مانع؛ نسختُها `docs/reviews/WL-691/sovereignty-d1f9ca75.md`. وإعادتُها على `1c29bb40`: تغييراتٌ مطلوبةٌ بـB1 وحده (‏ادّعاءُ حمايةِ المصرِفِ المؤجَّل)، عولجَ بالخيارِ الأقوى؛ نسختُها `docs/reviews/WL-691/sovereignty-rereview-1c29bb40.md`. وإعادتُها على `ac166b5b`: موافقةٌ بشرطِ CI بلا مانع، وعولجت N-1 (‏رسالةُ الرفضِ تقترحُ `sealedAudit(log)`) وسُجِّلت N-2 حدّاً معلَناً؛ نسختُها `docs/reviews/WL-691/sovereignty-rereview-ac166b5b.md`.
   - `guard:events` و`npm run typecheck` و`npm run lint` ⇐ 0.
 - **ما لم يتمَّ ولماذا:** دوامُ السجلِّ في الإنتاجِ يتبعُ تركيبَ `egress` (‏`LIVE-81`)؛ والمتابعاتُ O-2…O-6 من #696 خارجَ هذا النطاق.
 - **الترقيم:** `WL-689` و`WL-690` محجوزانِ فجوتَين (‏طلباهما غيرُ مدموجَين) بسابقةِ `WL-529`.
@@ -21,6 +21,7 @@
   - `src/egress/egress-gate.mjs`
   - `docs/reviews/WL-691/sovereignty-d1f9ca75.md`
   - `docs/reviews/WL-691/sovereignty-rereview-1c29bb40.md`
+  - `docs/reviews/WL-691/sovereignty-rereview-ac166b5b.md`
   - `config/events.yaml`
   - `tests/egress/egress-write-ahead.test.mjs`
   - `docs/roadmap/06-debt-register.md`
