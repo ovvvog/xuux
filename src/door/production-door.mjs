@@ -61,6 +61,7 @@ export const PRODUCTION_DOOR_ERRORS = Object.freeze({
   CONSUMER_KEY_UNREADABLE: 'PRODUCTION_DOOR_CONSUMER_KEY_UNREADABLE',
   CONSUMER_KEY_PRIVATE: 'PRODUCTION_DOOR_CONSUMER_KEY_PRIVATE',
   CONSUMER_KEY_REJECTED: 'PRODUCTION_DOOR_CONSUMER_KEY_REJECTED',
+  CONSOLE_UNATTACHABLE: 'PRODUCTION_DOOR_CONSOLE_UNATTACHABLE',
 });
 
 /** الأوضاعُ المقبولةُ لـ`XUUX_PRODUCTION_DOOR`. */
@@ -296,6 +297,9 @@ export async function openProductionDoor(input) {
     source = resolved.source;
   }
   const composed = { ...repositories, agents: system.chain.registry.repository };
+  // `WL-673`: فكُّ وصلِ الديوانِ بطبقةِ هذا الباب — يُنادى عندَ الإغلاقِ وعندَ كلِّ فشلٍ بعدَ الوصل.
+  /** @type {() => void} */
+  let detachConsole = () => undefined;
 
   const registry = system.chain.registry;
   const agents = {
@@ -324,6 +328,19 @@ export async function openProductionDoor(input) {
       env,
     });
     const enrolled = await enrollConsumers({ policy: apiPolicy, registry, gateway, env });
+    // `WL-673`: مشاهدُ الديوانِ تُقرأُ من الطبقةِ نفسِها التي يخدمُها الباب — بجلستِها وحدِّها وتفويضِها.
+    const royal = /** @type {{ attachGateway?: (g: unknown) => () => void } | null} */ (
+      system.royalConsole ?? null
+    );
+    if (royal !== null) {
+      if (typeof royal.attachGateway !== 'function') {
+        throw new ProductionDoorError(
+          PRODUCTION_DOOR_ERRORS.CONSOLE_UNATTACHABLE,
+          'الديوانُ الإنتاجيُّ لا يقبلُ وصلَ طبقةِ الواجهة؛ ولا يُفتَحُ بابٌ تُرَدُّ مشاهدُ ديوانِه كلُّها.',
+        );
+      }
+      detachConsole = royal.attachGateway(gateway);
+    }
     const server = createSecureStateServer({
       gateway: /** @type {never} */ (gateway),
       console: /** @type {never} */ (system.royalConsole ?? null),
@@ -369,10 +386,12 @@ export async function openProductionDoor(input) {
       close: async () => {
         await new Promise((resolve) => server.close(() => resolve(undefined)));
         server.closeAllConnections?.();
+        detachConsole();
         await closeRepositories();
       },
     };
   } catch (error) {
+    detachConsole();
     await closeRepositories();
     throw error;
   }

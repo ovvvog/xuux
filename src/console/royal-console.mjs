@@ -77,6 +77,7 @@ export const CONSOLE_ERRORS = Object.freeze({
   AUDIT_REQUIRED: 'CONSOLE_AUDIT_REQUIRED',
   VIEW_UNDECLARED: 'CONSOLE_VIEW_UNDECLARED',
   GATEWAY_REQUIRED: 'CONSOLE_GATEWAY_REQUIRED',
+  GATEWAY_ATTACHED: 'CONSOLE_GATEWAY_ATTACHED',
   VIEW_REFUSED: 'CONSOLE_VIEW_REFUSED',
   COMMAND_UNDECLARED: 'CONSOLE_COMMAND_UNDECLARED',
   ACTION_MISMATCH: 'CONSOLE_ACTION_MISMATCH',
@@ -429,6 +430,44 @@ export class RoyalConsole {
     this.#clockSkewMs = deps.clockSkewMs ?? 30000;
     for (const view of this.#policy.views) this.#views.set(view.id, view);
     for (const command of this.#policy.commands) this.#commands.set(command.id, command);
+  }
+
+  /**
+   * `WL-673` — وصلُ طبقةِ الواجهةِ **بعدَ** التركيب. الديوانُ الإنتاجيُّ يُركَّبُ في الإقلاعِ قبلَ أن
+   * توجدَ الطبقة (‏البابُ يبنيها من مستودعاتٍ لا تُعرَفُ إلا عندَ فتحِه)، فكان يُركَّبُ بـ`null`
+   * وتُرَدُّ مشاهدُه كلُّها `CONSOLE_GATEWAY_REQUIRED`. وهذا الوصلُ:
+   * - **مرّةً واحدة:** وصلٌ ثانٍ والطبقةُ موصولةٌ يُرَدُّ `CONSOLE_GATEWAY_ATTACHED` — فلا يُبدِّلُ
+   *   طبقةً موصولةً من ملكَ مرجعاً إلى الديوان.
+   * - **بطبقةٍ حقيقيّةِ الشكل:** ما لا `call` فيه يُرَدُّ `CONSOLE_GATEWAY_REQUIRED`.
+   * - **يُعيدُ فكّاً لا يفكُّ إلا هذا الوصلَ نفسَه**، ويصيرُ بعدَ أوّلِ نداءٍ بلا أثر؛ فيفكُّه البابُ
+   *   عندَ إغلاقِه فيعودُ الديوانُ إلى الرفضِ المغلق، ولا يفكُّ فكٌّ قديمٌ وصلاً أحدث.
+   * والأوامرُ لا تمرُّ بهذا الوصلِ أصلاً: كتابةُ الديوانِ أمرٌ موقَّعٌ عبرَ التاجِ كما كانت.
+   * @param {ConsoleGatewayLike} gateway
+   * @returns {() => void}
+   */
+  attachGateway(gateway) {
+    if (
+      gateway === null ||
+      typeof gateway !== 'object' ||
+      typeof (/** @type {{ call?: unknown }} */ (gateway).call) !== 'function'
+    ) {
+      throw new ConsoleError(
+        CONSOLE_ERRORS.GATEWAY_REQUIRED,
+        'وصلُ الديوانِ يطلبُ طبقةَ واجهةٍ لها `call`؛ وما سواها ليس طبقةً مُدقَّقةً يُقرأُ منها.',
+      );
+    }
+    if (this.#gateway !== null) {
+      throw new ConsoleError(
+        CONSOLE_ERRORS.GATEWAY_ATTACHED,
+        'طبقةُ الواجهةِ موصولةٌ بالديوانِ من قبل؛ ولا تُبدَّلُ طبقةٌ موصولة — يُفَكُّ الوصلُ الأوّلُ بفكِّه أوّلاً.',
+      );
+    }
+    this.#gateway = gateway;
+    let live = true;
+    return () => {
+      if (live && this.#gateway === gateway) this.#gateway = null;
+      live = false;
+    };
   }
 
   /** @returns {ConsolePolicy} */

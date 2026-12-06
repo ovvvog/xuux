@@ -11,15 +11,8 @@
 # لكلِّ صفّ: `module` (‏المجلّدُ الأعلى في `src/`)، `step` (‏خطوةُ الخارطة)، `reason` (‏لماذا لا يُركَّبُ الآن
 # — مانعٌ مسمّى لا «لاحقاً»)، `mountRequires` (‏ما يلزمُ لتركيبِه ومَن يملكُه).
 
+# (‏`door` خرجَ من الملفِّ في `WL-688`: وُصِلَ في `scripts/production-entry.mjs` بالبصماتِ المعتمدة، فصارَ مبلوغاً.)
 entries:
-  - module: door
-    step: LIVE-79 (‏WL-668)
-    reason: >-
-      البابُ مبنيٌّ ومقيسٌ على `createProductionSystem` (‏`tests/door/production-door.test.mjs`)، وربطُه في
-      `scripts/production-entry.mjs` فرقٌ في النطاقِ المحميِّ (‏`WL-429`) لا يملكُه المنفِّذ.
-    mountRequires: >-
-      إذنُ المالكِ بالبصماتِ الثلاثِ في `docs/owner-approvals/WL-668-production-entry-door.md`، ثمّ قرارُ
-      `R3-A-01` كي تُقلِعَ نقطةُ الدخولِ أصلاً.
   - module: egress
     step: M6.05
     reason: >-
