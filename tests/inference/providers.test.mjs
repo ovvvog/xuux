@@ -28,6 +28,7 @@ import {
   INFERENCE_PROVIDERS_FILE,
   loadInferenceProviders,
 } from '../../src/inference/providers.mjs';
+import { egressBindingFor } from '../helpers/inference-egress.mjs';
 import { gateWithAdapter, minister } from '../helpers/inference-gate.mjs';
 import { issueMaterial } from '../helpers/tls-material.mjs';
 
@@ -133,7 +134,19 @@ test('الوثيقةُ النافذةُ في `config/` تُقرأُ وتمرُّ
   const document = loadInferenceProviders();
   assert.ok(document.providers.length >= 1);
   for (const entry of document.providers) {
-    const adapter = createDeclaredHttpsAdapter({ id: entry.id, env: { [KEY_ENV]: SECRET } });
+    // `WL-686`: لا مُوائمَ بلا بوابةِ خروج. والبوابةُ هنا تُبنى ولا تُنادى: جهتُها عنوانُ
+    // الإعلانِ في بوابةِ اختبارٍ، لا جهةٌ مسجَّلةٌ في الدولة (‏م7 للمالك).
+    const egress = egressBindingFor({
+      caFile: TRUSTED.caFile,
+      uri: entry.endpoint,
+      destination: entry.id,
+    });
+    const adapter = createDeclaredHttpsAdapter({
+      id: entry.id,
+      env: { [KEY_ENV]: SECRET },
+      egress: egress.binding,
+    });
+    assert.equal(egress.transported.length, 0);
     assert.equal(adapter.declaration.id, entry.id);
     assert.equal(adapter.declaration.transport, 'https');
     assert.equal(adapter.declaration.network, 'https-only');
@@ -284,6 +297,10 @@ test('مزوّدٌ مُعلَنٌ في وثيقةٍ يُنادى عبرَ الب
       id: 'adapter:probe',
       dir,
       env: { ...process.env, [KEY_ENV]: SECRET, [CA_ENV]: TRUSTED.caFile },
+      egress: egressBindingFor({
+        caFile: TRUSTED.caFile,
+        uri: `https://127.0.0.1:${server.port}/v1/infer`,
+      }).binding,
     });
     const { gate, log, purpose, model } = await gateWithAdapter({ execute });
     const answer = await gate.infer({

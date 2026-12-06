@@ -99,6 +99,9 @@ export const STATUS_BY_CODE = Object.freeze({
   [CONSOLE_ERRORS.AUDIT_REQUIRED]: 503,
   [CONSOLE_ERRORS.VIEW_UNDECLARED]: 404,
   [CONSOLE_ERRORS.GATEWAY_REQUIRED]: 503,
+  // `WL-673`: لا يُرفَعُ إلا من `attachGateway` عندَ التركيب، لا من نداءِ مُنادٍ — فإن بلغَ السلكَ يوماً فهو
+  // عطبُ تركيبٍ داخليٌّ لا خطأُ طلب.
+  [CONSOLE_ERRORS.GATEWAY_ATTACHED]: 500,
   [CONSOLE_ERRORS.VIEW_REFUSED]: 502,
   [CONSOLE_ERRORS.COMMAND_UNDECLARED]: 404,
   [CONSOLE_ERRORS.ACTION_MISMATCH]: 400,
@@ -150,6 +153,7 @@ const MESSAGE_BY_CODE = Object.freeze({
   [CONSOLE_ERRORS.AUDIT_REQUIRED]: 'لا سجلَّ أحداثٍ موصولٍ بالديوان؛ ولا أمرَ بلا قيدٍ يشهد عليه.',
   [CONSOLE_ERRORS.VIEW_UNDECLARED]: 'مشهدٌ غيرُ معلَنٍ في وثيقةِ الديوان.',
   [CONSOLE_ERRORS.GATEWAY_REQUIRED]: 'طبقةُ الواجهةِ غيرُ موصولةٍ بالديوان.',
+  [CONSOLE_ERRORS.GATEWAY_ATTACHED]: 'طبقةُ الواجهةِ موصولةٌ بالديوانِ من قبل؛ عطبُ تركيب.',
   [CONSOLE_ERRORS.VIEW_REFUSED]: 'ردَّت طبقةُ الواجهةِ المشهدَ.',
   [CONSOLE_ERRORS.COMMAND_UNDECLARED]: 'أمرٌ غيرُ معلَنٍ في وثيقةِ الديوان.',
   [CONSOLE_ERRORS.ACTION_MISMATCH]: 'الفعلُ الموقَّعُ لا يطابقُ فعلَ الأمرِ المُعلَن.',
