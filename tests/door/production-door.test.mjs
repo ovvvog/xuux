@@ -565,4 +565,81 @@ describe('WL-668 — LIVE-79: بابُ الإنتاجِ على النظامِ ا
     assert.equal(seen[1].reused, true);
     assert.equal(seen[0].actorId, seen[1].actorId);
   });
+  // WL-673 — وصلُ الديوانِ بطبقةِ الباب (‏فرقٌ محميٌّ مقترَح؛ يُختبَرُ هنا قبلَ إذنِ المالك).
+  test('⑦ مشاهدُ الديوانِ تصلُ طبقةَ البابِ وهو مفتوح، وتعودُ إلى الرفضِ المغلقِ بعدَ إغلاقِه، وكلُّ فتحٍ يَصِلُ من جديد', async () => {
+    const ws = workspace();
+    const steps = [];
+    for (let round = 0; round < 2; round += 1) {
+      steps.push(async (system) => {
+        const view = () => system.royalConsole.view({ view: 'view:agents' });
+        // قبلَ الباب: لا طبقةَ ⇒ الرفضُ المغلقُ نفسُه الذي كان دائماً.
+        await assert.rejects(view(), (error) => error.code === 'CONSOLE_GATEWAY_REQUIRED');
+        const door = await openProductionDoor({
+          system,
+          env: ws.env,
+          repositories: createMemoryRepositories(),
+        });
+        try {
+          // البابُ مفتوح: الطلبُ بلا رمزِ جلسةٍ **يصلُ** الطبقةَ فتردُّه هي برمزِها — لا «لا طبقة».
+          // (‏الطفرة: لو لم يَصِلِ البابُ الديوانَ لبقيَ الرمزُ `CONSOLE_GATEWAY_REQUIRED`.)
+          await assert.rejects(view(), (error) => {
+            assert.equal(error.code, 'CONSOLE_VIEW_REFUSED', String(error.message));
+            assert.equal(error.detail.route, 'state.agents.list');
+            assert.equal(typeof error.detail.gatewayCode, 'string');
+            assert.notEqual(error.detail.gatewayCode, 'CONSOLE_GATEWAY_REQUIRED');
+            return true;
+          });
+          // ولا تُبدَّلُ طبقةٌ موصولة: من ملكَ مرجعاً إلى الديوانِ لا يضعُ طبقةً مزوَّرةً مكانَها.
+          assert.throws(
+            () => system.royalConsole.attachGateway({ call: async () => ({ data: 'forged' }) }),
+            (error) => error.code === 'CONSOLE_GATEWAY_ATTACHED',
+          );
+        } finally {
+          await door?.close();
+        }
+        // بعدَ الإغلاق: الفكُّ أعادَ الرفضَ المغلق، فلا يقرأُ الديوانُ من طبقةِ بابٍ مُغلَق.
+        await assert.rejects(view(), (error) => error.code === 'CONSOLE_GATEWAY_REQUIRED');
+      });
+    }
+    await withSystem(steps);
+  });
+
+  test('⑦ب وصلُ الديوانِ نفسُه: شكلُ الطبقةِ مفروض، والفكُّ القديمُ لا يفكُّ وصلاً أحدث', async () => {
+    await withSystem([
+      async (system) => {
+        const rc = system.royalConsole;
+        for (const bad of [null, undefined, {}, { call: 'x' }, 7]) {
+          assert.throws(
+            () => rc.attachGateway(bad),
+            (error) => error.code === 'CONSOLE_GATEWAY_REQUIRED',
+            String(bad),
+          );
+        }
+        const calls = [];
+        const fake = (tag) => ({
+          call: async (req) => {
+            calls.push([tag, req.route]);
+            return { route: req.route, policyId: null, session: tag, data: tag };
+          },
+        });
+        const detachA = rc.attachGateway(fake('A'));
+        const a = await rc.view({ view: 'view:agents' });
+        assert.equal(a.data, 'A');
+        detachA();
+        const detachB = rc.attachGateway(fake('B'));
+        detachA(); // فكٌّ قديمٌ مُكرَّر ⇒ بلا أثرٍ على الوصلِ الأحدث.
+        const b = await rc.view({ view: 'view:agents' });
+        assert.equal(b.data, 'B');
+        detachB();
+        await assert.rejects(
+          rc.view({ view: 'view:agents' }),
+          (error) => error.code === 'CONSOLE_GATEWAY_REQUIRED',
+        );
+        assert.deepEqual(calls, [
+          ['A', 'state.agents.list'],
+          ['B', 'state.agents.list'],
+        ]);
+      },
+    ]);
+  });
 });

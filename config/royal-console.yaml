@@ -44,6 +44,7 @@ refusalCodes:
   - CONSOLE_AUDIT_REQUIRED
   - CONSOLE_VIEW_UNDECLARED
   - CONSOLE_GATEWAY_REQUIRED
+  - CONSOLE_GATEWAY_ATTACHED
   - CONSOLE_VIEW_REFUSED
   - CONSOLE_COMMAND_UNDECLARED
   - CONSOLE_ACTION_MISMATCH
@@ -147,7 +148,7 @@ guarantees:
       قراءةُ الديوانِ كلُّها عبر طبقةِ الواجهةِ المُدقَّقة، فلا مستودعَ في يدِه
       ولا مسارَ قراءةٍ يتجاوز الجلسةَ والحدَّ والتفويض.
     enforcedBy: src/console/royal-console.mjs
-    codes: [CONSOLE_GATEWAY_REQUIRED, CONSOLE_VIEW_REFUSED]
+    codes: [CONSOLE_GATEWAY_REQUIRED, CONSOLE_GATEWAY_ATTACHED, CONSOLE_VIEW_REFUSED]
 
   - id: G-CONSOLE-COMMAND-DECLARED
     statement: >-
