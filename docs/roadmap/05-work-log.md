@@ -26,7 +26,7 @@
   - `docs/reviews/WL-686/security-rereview-final.md`
   - `tests/tooling/guard-doc-counts.test.mjs` — العددُ المثبَّتُ لصفوفِ §8 من 68 إلى 71 وC من 15 إلى 18 بدخولِ `EGRESS-R5`/`R8`/`R9` (‏سابقةُ `WL-680`)؛ لا تأكيدَ حُذِفَ ولا خُفِّف.
   - `config/unmounted-libraries.yaml`
-  - `config/work-log-ids.yaml`
+  - `tests/egress/egress-gate-hardening.test.mjs`
   - `docs/HANDOFF.md`
   - `docs/INFERENCE.md`
   - `docs/READINESS_REPORT.md`
