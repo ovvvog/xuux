@@ -327,8 +327,9 @@
 البريدِ أو المراسلةِ وأسرارُها مدخلاتٌ للمالك (‏م4/م5). (٢) **لا مناوبَ مُختلَق** — `staffing.onCall[].person`
 فارغٌ في العقدِ المُلتزَم، فحكمُه بالعقدِ الحقيقيِّ اليومَ **78** والتقريرُ يُسمّي الأدوارَ الناقصة. (٣) **تمرينٌ محلّيّ**
 — الأثرُ تحتَ `.state/incident-drill` (‏مستبعَدٌ من Git): `runs/<runId>/events.log` و`report.json`، ودفترٌ
-`ledger.jsonl` بقيدِ `incident.drill.completed` أو `incident.drill.refused`، و`last-drill.json` — وكلُّها
-`production: false`. (٤) الزمنُ ساعةٌ مُقادةٌ تُقطَعُ بها المهلاتُ المقروءةُ من هذه الوثيقة. ونجاحُه جاهزيّةُ آلةٍ
+`ledger.jsonl` بقيدِ `incident.drill.completed` أو `incident.drill.refused`، و`last-drill.json` — وقيودُ الدفترِ
+والتقريرُ و`last-drill.json` تحملُ `production: false`، أمّا قيودُ `events.log` فأحداثُ الوحدةِ بصيغتِها ولا تحملُه؛
+ويُعرَفُ أنّها تمرينٌ بموضعِها تحتَ `runs/<runId>` المقرونِ بتقريرٍ يحملُه. (٤) الزمنُ ساعةٌ مُقادةٌ تُقطَعُ بها المهلاتُ المقروءةُ من هذه الوثيقة. ونجاحُه جاهزيّةُ آلةٍ
 لا جاهزيّةٌ تشغيليّة. والاختبارُ `tests/incident-response/incident-drill.test.mjs`، والحاجزُ R13.
 
 ## ١٢. موضع الخطوة في المسار
