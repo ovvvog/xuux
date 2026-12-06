@@ -151,7 +151,7 @@ export function testVault() {
   return { secret, factorSecrets: { read: (/** @type {string} */ name) => vault[name] ?? null } };
 }
 
-export async function boot(root, { keys, factorSecrets = null }) {
+export async function boot(root, { keys, factorSecrets = null, extraEnv = {} }) {
   const env = {
     NODE_ENV: 'production',
     STATE_ENV: 'production',
@@ -164,6 +164,7 @@ export async function boot(root, { keys, factorSecrets = null }) {
     XUUX_KING_ID: 'king:' + fingerprint(keys.king.publicKey).slice(0, 24),
     ...ROYAL_KEY.env,
     XUUX_ROOT_OF_TRUST_PROVISION: '1',
+    ...extraEnv,
   };
   const testClock = {
     now: () => monotonicDateNow(),

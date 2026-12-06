@@ -16,7 +16,8 @@
 // حدٌّ يُصرَّحُ به ولا يُخفى: التوقيعُ الملكيُّ البرمجيُّ (`KingIdentity`) يبقى
 // ممنوعاً في الإنتاج، فمفتاحُ F06 هنا يخدمُ التثبيتَ وتوجيهاتِ الإيقافِ فقط.
 
-import { join } from 'node:path';
+import { closeSync, fsyncSync, openSync, readFileSync, renameSync, writeSync } from 'node:fs';
+import { dirname, isAbsolute, join } from 'node:path';
 import { DEFAULT_ANCHOR_INTERVAL_MS } from './anchor.mjs';
 import type { AnchorRecord, AnchorStore, AnchorableLog } from './anchor.mjs';
 import { CommandLedger } from './command-ledger.mjs';
@@ -134,9 +135,48 @@ export const ProductionRuntimeErrorCodes = [
    */
   'FRESHNESS_NV_BINDING_INVALID',
   'FRESHNESS_NV_BINDING_MISMATCH',
+  // `WL-673` (‏`LIVE-68`، `WL-664/T1`): مسارُ حدِّ القارئِ ليس مطلقاً.
+  'HALT_READER_FLOOR_PATH_INVALID',
 ] as const;
 
 export type ProductionRuntimeErrorCode = (typeof ProductionRuntimeErrorCodes)[number];
+
+/**
+ * `WL-673` (‏`LIVE-68`، `WL-664/T1`): ينشرُ حدَّ العهدِ لملفِّ القارئ (‏`XUUX_HALT_EPOCH_FLOOR`) ذرّيّاً:
+ * ملفٌّ مؤقّتٌ بجوارِه ثمّ `fsync` ثمّ `rename` ثمّ `fsync` للمجلّد. **ولا يُخفِّضُ أبداً:** قيمةٌ قائمةٌ
+ * أعلى أو مساويةٌ تُترَك. وملفٌّ تالفٌ (‏غيرُ رقميّ) يُستبدَلُ بالحدِّ المركَّبِ من الشاهدَين المختومَين —
+ * فالجذرُ يعرفُ الحدَّ ولا يرثُه من الملفّ. وكلُّ خطأِ قرصٍ غيرُ الغيابِ يُرفَع.
+ * @param path - مسارٌ مطلقٌ لملفِّ الحدّ
+ * @param value - الحدُّ المركَّب
+ * @param durable - مزامنةُ القرص
+ */
+function publishHaltReaderFloor(path: string, value: number, durable: boolean): void {
+  let current = -1;
+  try {
+    const raw = readFileSync(path, 'utf8').trim();
+    if (/^[0-9]+$/u.test(raw)) current = Number.parseInt(raw, 10);
+  } catch (error) {
+    if ((error as { code?: string }).code !== 'ENOENT') throw error;
+  }
+  if (current >= value) return;
+  const tmp = `${path}.${process.pid}.${Date.now()}.tmp`;
+  const fd = openSync(tmp, 'wx', 0o644);
+  try {
+    writeSync(fd, `${value}\n`);
+    if (durable) fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+  renameSync(tmp, path);
+  if (durable) {
+    const dirFd = openSync(dirname(path), 'r');
+    try {
+      fsyncSync(dirFd);
+    } finally {
+      closeSync(dirFd);
+    }
+  }
+}
 
 /** خطأُ المصنع: رسالتُه رمزُه. */
 export class ProductionRuntimeError extends Error {
@@ -911,10 +951,28 @@ export async function createProductionRootOfTrust(
     // أرضيّةٌ مركَّبةٌ: أعلى الشاهدين. ولا تُخترَعُ هنا «عدّادٌ رتيبٌ» ثالثٌ في
     // ملفٍّ على القرصِ — ذاك ممنوعٌ نصّاً في `docs/adr/0006-…`؛ وإنّما يُقرأُ
     // شاهدٌ قائمٌ أصلاً في جذرِ الثقة.
-    const epochFloor: HaltEpochFloor = {
-      read: (): number => Math.max(manifestHaltFloor.read(), witnessedHaltEpoch),
-      raise: (value: number): void => manifestHaltFloor.raise(value),
+    // `WL-673` (‏`LIVE-68`، `WL-664/T1`): العاملُ القارئُ يقرأُ حدَّ العهدِ من ملفِّ
+    // `XUUX_HALT_EPOCH_FLOOR` (‏`WL-664`) ولم يكن يكتبُه مكوّن — فكان المشغّلُ يحفظُه بيده، وملفٌّ
+    // متأخّرٌ عن العهدِ يتركُ القارئَ يقرأُ محوَ الثلاثيّةِ عندَ عهدٍ أدنى. الآنَ تنشرُه عمليّةُ الجذرِ
+    // نفسُها من الحدِّ المركَّبِ (‏البيانُ المختومُ وشاهدُ السجلّ): عندَ الإقلاعِ وعندَ كلِّ رفع، **قبلَ**
+    // نشرِ التوجيه (‏`#writeEpoch` يرفعُ الحدَّ قبلَ النشر). والنشرُ لا يُخفِّضُ أبداً، وفشلُه يُرفَعُ:
+    // رفعٌ لم يُنشَرْ للقارئِ لا يُتجاوَزُ صامتاً. وغيابُ المتغيّرِ يُبقي السلوكَ كما كان.
+    const readerFloorPath = (env['XUUX_HALT_EPOCH_FLOOR'] ?? '').trim();
+    if (readerFloorPath !== '' && !isAbsolute(readerFloorPath)) {
+      throw new ProductionRuntimeError('HALT_READER_FLOOR_PATH_INVALID', 'XUUX_HALT_EPOCH_FLOOR');
+    }
+    const composedFloor = (): number => Math.max(manifestHaltFloor.read(), witnessedHaltEpoch);
+    const publishReaderFloor = (): void => {
+      if (readerFloorPath !== '') publishHaltReaderFloor(readerFloorPath, composedFloor(), fsync);
     };
+    const epochFloor: HaltEpochFloor = {
+      read: composedFloor,
+      raise: (value: number): void => {
+        manifestHaltFloor.raise(value);
+        publishReaderFloor();
+      },
+    };
+    publishReaderFloor();
     // مفتاحُ الإيقافِ يأخذُ موقّعَ F06 نفسَه: التوجيهُ قرارٌ ملكيٌّ، ومصدرُه
     // مفتاحُ المملكةِ لا مفتاحُ الدفتر.
     // والسجلُّ المختومُ يُوصَلُ بمسارَيه غيرِ المتزامنين وحدَهما (‏`logAsync`):

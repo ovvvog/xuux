@@ -1,3 +1,50 @@
+### [2026-12-06] — WL-688 — **م2 (‏ن1): خريطةُ البصماتِ المجمَّعةُ مطبَّقةٌ حرفاً — بابُ `WL-668` موصولٌ بنقطةِ الدخول، ومصدرُ أسرارِ `LIVE-80` (‏دليلُ اعتمادِ systemd) موصولٌ بالمصادقة، و`attachGateway` الديوانِ وفقَ ش3؛ تسعُ بصماتٍ مطابقةٌ لـ§10.6، و`WL688_OWNER_AUTHORIZED`، وطفراتٌ تسقط؛ منفَّذٌ مختبَرٌ غيرُ مغلق. `RISK-0054 = NO-GO`**
+
+- **المنفِّذ:** Perplexity Computer (‏Claude Opus 5.5) بقرارِ المالكِ م2 (‏ن1) وم3 (‏B) وش3 في `docs/decisions/WL-681-owner-reviewer-decision-package.md` وتوجيهِه المؤرَّخِ 2026-12-05.
+- **المسار والخطوة:** `WL-681` §10.6 و§15. الفرعُ `wl-688-entry-bundle` من رأسِ `WL-684` ‏`ff4fc9b1` (‏#694)؛ يُعادُ استهدافُه بعدَ دمجِ #694. **فرعُ `wl-688-m2-bundle` (‏`a17c3621`) السابقُ لم يُدفَعْ قطُّ فضاع؛ هذه إعادةُ بناءٍ من الرقعِ المعتمدةِ لا استعادة.** `main` و`#545` لم يُمسّا؛ لا نشرَ ولا هجرة؛ لا مهلةَ ولا تخطّيَ أُضيف.
+- **الحالةُ بعدَ العمل:** 🟨 `LIVE-79` (‏ربطُ الباب) و`LIVE-80` (‏الوصل) منفَّذانِ مختبَرانِ غيرُ مدموجَين، فغيرُ مغلقَين. `RISK-0054 = NO-GO`.
+- **ما تمَّ فعلاً:**
+  1. **إعادةُ القياسِ قبلَ التطبيق** على `c01eee32`/`ff4fc9b1`: بصماتُ «قبل» في §10.6 مطابقةٌ كلُّها، وSHA-256 للرقعِ الأربعِ مطابقة (‏`WL-668-production-entry-door.patch` ‏`8f461bdd…`، و`WL-673-live-80-factor-secrets-wiring.patch` ‏`abf83864…`، و`WL-673-console-gateway.patch` ‏`e520a42c…`، ورقعةُ اختباراتِه ‏`32d01be2…`).
+  2. **التطبيقُ بالترتيب** (‏`git apply --index`) ثمّ القياس: `scripts/production-entry.mjs` ‏`361912d0`، و`src/door/production-door.mjs` ‏`ffce9482`، و`src/console/royal-console.mjs` ‏`8317b4a2`، و`src/transport/problem.mjs` ‏`0ec19999`، و`config/royal-console.yaml` ‏`d4a189ec`، و`tests/door/production-door.test.mjs` ‏`14c2e6d2`؛ و`db.mjs` ‏`8e543cb4` و`factor-secrets-credential-dir.mjs` ‏`a3d21571` و`production-runtime.mts` ‏`5b6ebe24` بلا تغيير — تسعٌ مطابقةٌ لـ§10.6 حرفاً. و`halt-switch.mts` باقٍ `617b2708`.
+  3. **الإذنُ في الحارس:** `WL688_OWNER_AUTHORIZED` بالملفّاتِ السبعةِ في `tests/sim/tpm-ceremony-guard.test.mjs`، أوّلَ السلسلة. قيسَ بحذفِها: الحارسُ يرسبُ مسمّياً ستّةَ ملفّات (‏السابعُ `production-runtime.mts` تغطّيه خريطةُ `WL-684`)؛ وبها ينجح.
+  4. **ش3 مقيسٌ:** `tests/console/console-attach-gateway.test.mjs` (‏3/3): وصلٌ ثانٍ يُرَدُّ `CONSOLE_GATEWAY_ATTACHED`، وفكُّ ربطٍ قديمٍ لا يفكُّ وصلاً أحدث.
+  5. **معيارُ `LIVE-80`:** `tests/production/live-80-credential-dir-criterion.test.mjs` (‏3/3) على `createProductionSystem` بالمزوِّدِ الحقيقيِّ `createCredentialDirFactorSecrets` مبنيّاً كما تبنيه نقطةُ الدخول، فوقَ دليلٍ مؤقّتٍ بشكلِ `$CREDENTIALS_DIRECTORY`: السرُّ الصحيحُ يفتحُ جلسةً وغيرُه `AUTHN_FACTOR_INVALID`؛ والتدويرُ باستبدالِ الملفِّ بلا إعادةِ تشغيل؛ وملفٌّ ‏0640 أو غائبٌ `AUTHN_SECRET_MISSING` بلا ظهورِ المادّة. **السرُّ عشوائيٌّ مولَّدٌ في الاختبار، لا سرٌّ إنتاجيّ.**
+  6. **الطفرات** (‏كلٌّ ثمّ أُعيدَ الملفُّ وقيسَت بصمتُه): قبولُ وصلٍ ثانٍ ⇒ يسقطُ 1؛ البابُ لا يصِلُ الديوان ⇒ يسقطُ 1؛ الإغلاقُ بلا فكِّ ربط ⇒ يسقطُ 1؛ حذفُ فحصِ الشكل ⇒ يسقطُ 1؛ حذفُ تعيينِ حالةِ `CONSOLE_GATEWAY_ATTACHED` ⇒ يسقطُ 2؛ حذفُ علَمِ `live` ⇒ يسقطُ 1 (‏بالاختبارِ الجديد). وحذفُ فحصِ الهويّةِ وحدَه نجا — مكافئٌ لأنّ علَمَ `live` يحرسُ الحالةَ نفسَها، ومعلَنٌ لا مخفيّ.
+  7. **الترقيم:** `WL-685`/`WL-686`/`WL-687` محجوزةٌ لطلباتٍ مفتوحة (‏#695/#692/#696) فأُعلِنَت فجواتٍ تُحذَفُ عندَ دمجِها (‏سابقةُ `WL-529`). والعدّادُ 313 ⇒ 315 في `docs/ROOT_OF_TRUST.md`.
+  8. **التصنيفُ صارَ قديماً بالوصل:** بعدَ وصلِ البابِ صارت `door` مبلوغةً من `scripts/production-entry.mjs`، فرسبَ `tests/tooling/unmounted-libraries.test.mjs` (‏①③ «تصنيفٌ قديم» في التحقّقِ قبلَ الدفع) كما صُمِّم. فحُذِفَ صفُّ `door` من `config/unmounted-libraries.yaml` (‏لا تخفيفاً للاختبار؛ التصنيفُ صارَ كاذباً)، وصُحِّحَ وصفُ `LIVE-81` في §8 من «ستّ» إلى «خمس». و`LIVE-81` باقٍ مفتوحاً.
+  9. **المراجعةُ الأمنيّةُ المستقلّة** (‏وكيلٌ غيرُ المنفِّذ؛ ليست موافقةً بشريّة) على `f457d492`: موافقةٌ بشروط — `docs/reviews/WL-688/security.md`. البصماتُ السبعُ مطابقة، و89/89، والحرّاسُ ناجحة، ولا مسارَ يفشلُ مفتوحاً. عولِجَ P-1 بتسميةِ `config/unmounted-libraries.yaml` هنا، وM-1 باختبارِ العمليّةِ `tests/door/production-entry-factor-secrets.test.mjs` (‏4/4؛ طفراتُ M9 وM10 وM11 تسقطُ 1 و1 و2، وأُعيدَ الملفُّ وبصمتُه `361912d0`؛ والعدّادُ 315 ⇒ 316 في `docs/ROOT_OF_TRUST.md`، ثمّ 317 بعدَ دمجِ التكاملِ وفيه #695؛ وحُذِفَت فجوةُ `WL-685` بدمجِه)، وL-1/L-2 شرطانِ مسجَّلانِ في صفِّ `LIVE-80` للفرقِ المعتمدِ التالي. واسمُ الخريطةِ في الحارسِ `WL688_OWNER_AUTHORIZED` بمحتوى نصِّ المالكِ `WL681_OWNER_AUTHORIZED` حرفاً.
+- **الدليل:**
+  - `npm run typecheck` ⇒ 0، `npm run lint` ⇒ 0؛ و`guard:console` و`guard:transport` و`guard:api` ⇒ 0.
+  - `tests/door` و`tests/console` و`tests/transport` و`tests/authn/factor-secrets-credential-dir*` و`wl-673-reader-floor-publish` ⇒ 86/86. والجديدانِ 3/3 و3/3. و`tpm-ceremony-guard` ⇒ 4 نجاح و4 تخطٍّ بيئيٌّ قائم (‏swtpm). والمجموعةُ الكاملةُ على CI.
+- **ما لم يتمَّ ولماذا:**
+  - لا دينَ يُغلَق: الإغلاقُ بعدَ الدمجِ وCI والمراجعةِ الأمنيّةِ المستقلّة.
+  - السرُّ الحقيقيُّ ومادّةُ TLS والمضيفُ ومصدرُ الحداثةِ (‏`R3-A-01`) لدى المالكِ أو المجلس؛ لا يُختلَق شيءٌ منها.
+  - **ملاحظة:** `production-entry.mjs` يقرأُ `loadKingAuthPolicy({ dir: 'config' })` نسبيّاً إلى دليلِ العمل — داخلَ البصمةِ المعتمدةِ فلا يُغيَّرُ إلّا ببصمةٍ جديدة؛ تُعرَضُ على المالك.
+- **الديون:** `LIVE-79` و`LIVE-80` منفَّذانِ مختبَرانِ (‏§8)، صنفُهما C بلا تغيير. `RISK-0054 = NO-GO`.
+- **الـcommit:** على الفرع `wl-688-entry-bundle`.
+- **الأثر على المسارات الأخرى:** تعارضٌ متوقَّعٌ معَ #697 و#694 في سلسلةِ خرائطِ الحارسِ والوثائقِ المشتركة؛ يُحَلُّ بدمجِ التكاملِ في الفرعِ بلا دفعٍ قسريّ.
+- **غيرُ متأثِّرٍ:** `docs/CURRENT_STATE.md` — تُحدَّثُ بعدَ الدمج.
+- **الملفات المتأثرة:**
+  - `scripts/production-entry.mjs`
+  - `src/door/production-door.mjs`
+  - `src/console/royal-console.mjs`
+  - `src/transport/problem.mjs`
+  - `config/royal-console.yaml`
+  - `tests/door/production-door.test.mjs`
+  - `tests/console/console-attach-gateway.test.mjs`
+  - `tests/production/live-80-credential-dir-criterion.test.mjs`
+  - `tests/sim/tpm-ceremony-guard.test.mjs`
+  - `tests/door/production-entry-factor-secrets.test.mjs`
+  - `config/unmounted-libraries.yaml`
+  - `docs/reviews/WL-688/security.md`
+  - `config/work-log-ids.yaml`
+  - `docs/audit/work-log-id-map.md`
+  - `docs/ROOT_OF_TRUST.md`
+  - `docs/roadmap/06-debt-register.md`
+  - `docs/roadmap/UNIFIED_DEBT_REGISTER.md`
+  - `docs/roadmap/05-work-log.md`
+  - `PROJECT_STATUS.md`
+  - `docs/HANDOFF.md`
 ### [2026-12-05] — WL-687 — **`WL-673/T2` (‏الفجوةُ ف5): منفِّذُ تمرينِ الاستجابةِ للحوادث `scripts/incident-drill.mjs` بعقدِ خروجٍ 0/78/79 — تنبيه ⇒ حادثة ⇒ إبلاغٌ مُقيَّدٌ غيرُ مُسلَّم ⇒ مراجعة على الوحدةِ الحقيقيّة، بلا قناةٍ خارجيّةٍ ولا مناوبٍ مُختلَق؛ حكمُه بالعقدِ المُلتزَمِ 78 لأنّ المناوبين غيرُ مسمَّين. `LIVE-81` مفتوح. `RISK-0054 = NO-GO`**
 
 - **المنفّذ:** Perplexity Computer (‏Claude Opus 5.5)، منفِّذُ الحزمةِ `WL-687` بتفويضٍ من `/root` (‏`WL-673/T2`).
@@ -9,7 +56,8 @@
   3. **الأثرُ كنظائرِه:** تحتَ `.state/incident-drill` (‏مستبعَدٌ من Git): `runs/<runId>/events.log` و`report.json`، و`ledger.jsonl` بقيدِ `incident.drill.completed` أو `incident.drill.refused` بتاريخٍ صالح، و`last-drill.json` — كلُّها `production: false` و`kind: local-drill`. ولم يُلتزَم أثرُ تمرين.
   4. **`npm run incident:drill`** في `package.json`، و**القاعدةُ R13** في `scripts/guard-incident-response.mjs` (‏المنفِّذُ ومكتبتُه موجودان بلا وحدةِ شبكةٍ ولا مَدخلٍ قياسيٍّ ولا عَلَمِ تخطٍّ، والأمرُ مُعلَن، والاختبارُ يُنادي عمليّةً ابنة) — وطفرةُ حذفِ المنفِّذِ تُسقِطُ الحاجز.
   5. **`config/unmounted-libraries.yaml`:** حُذِفَ صفُّ `incident-response` لأنه صار مبلوغاً (‏وبقاؤه كان سيُسقِطُ `tests/tooling/unmounted-libraries.test.mjs` تصنيفاً قديماً)، مع ملاحظةٍ صريحةٍ أنّه بلوغٌ من منفِّذِ تمرينٍ لا تركيبٌ تشغيليّ؛ والجدولُ في `docs/roadmap/03-roadmap-to-100.md` صار خمسَ وحدات. وقسم «١١ب» في `docs/INCIDENT_RESPONSE.md`.
-  6. **فجواتُ المعرِّفات:** `WL-682`–`WL-686` مُعلَنةٌ في `config/work-log-ids.yaml` حجزاً لحزمٍ موازيةٍ لم تُدمَج (‏سابقةُ `WL-529`).
+  6. **فجواتُ المعرِّفات:** بعدَ دمجِ رأسِ التكامل `fe40836b` (‏`#694`/`#695`/`#698`/`#692` = `WL-684`/`WL-685`/`WL-688`/`WL-686` مدموجةٌ) لا يحجزُ هذا الفرعُ معرِّفاً؛ وحُذِفَ حجزُ `WL-687` نفسِه من `config/work-log-ids.yaml` و`docs/audit/work-log-id-map.md` لأنّ هذه المُدخلةَ صارت عنوانَه، وبقيَ حجزا `WL-682` (‏`#693`) و`WL-683` (‏`#697`) كما أعلنَهما التكاملُ لأنّ طلبَيهما لم يُدمَجا.
+  7. **مزامنةٌ مع رأسِ التكامل `fe40836b` بدمجٍ لا بإعادةِ كتابة (‏2026-12-06):** حُلَّت تعارضاتُ ملفّاتِ الذاكرةِ بالإبقاءِ على الجانبَين (‏المادة 2 من `AGENTS.md`): المُدخلةُ فوقَ ما دخلَ التكامل، وسطرُ اللوحةِ فوقَ سطورِه، وصفّا `LIVE-81` على نصِّ التكاملِ مضافاً إليه أثرُ هذه الحزمة (‏الباقي أربعُ وحداتٍ: `egress` `inference` `notifications` `owner-identity`)، وعدّادُ ملفّاتِ الاختبارِ في `docs/ROOT_OF_TRUST.md` = 321 (‏320 على التكامل + `tests/incident-response/incident-drill.test.mjs`). والتزامُ المزامنةِ السابقُ `699b2c4c` لم يُدفَعْ قطُّ وضاعَ مع بيئتِه، فأُعيدَ بناؤه من التاريخِ لا من ذاكرة.
 - **الـ commit:** على الفرع `wl-687-incident-drill`.
 - **الدليل:** `node scripts/incident-drill.mjs --json --root <مؤقّت>` ⇒ الخروج 78، 3 سيناريوهات، 7 تنبيهاتٍ هي القواعدُ السبع، 0 إخفاق، 7 إبلاغاتٍ مُقيَّدةٍ غيرِ مُسلَّمة، 0 نداءٍ للمُرسِل، والدورانِ `contact:audit-desk` و`contact:sovereign-desk` بلا شخص. و`tests/incident-response/incident-drill.test.mjs` ‏11/11 (‏0 بمناوبين تثبيتيّين في نسخةٍ مؤقّتةٍ نصُّهم `test-fixture:not-a-person:*`، و78 بالعقدِ الحقيقيّ وبعقدٍ غائبٍ وبعقدٍ ناقصِ التغطيةِ أو بدورٍ غيرِ معلَنٍ وبوسيطٍ غيرِ معروف، و79 بعطبٍ لا يُشعِلُ قواعدَه وبحدِّ طولِ مراجعةٍ مرفوعٍ في الوثيقة). و`node --test tests/incident-response/*.test.mjs tests/tooling/unmounted-libraries.test.mjs tests/sim/tpm-ceremony-guard.test.mjs` ⇒ 60 اختباراً: 56 ناجحاً و0 راسباً و4 متخطّاةً سلفاً في بيئةِ التنفيذِ (‏`pwsh unavailable` في اختبارِ حارسِ `WL-429`، لا من هذا العمل). و`npm run guard:incident-response` ⇒ 0.
 - **ما لم يتم ولماذا:**
@@ -39,6 +87,164 @@
   - `docs/roadmap/UNIFIED_DEBT_REGISTER.md`
   - `docs/audit/work-log-id-map.md`
   - `docs/ROOT_OF_TRUST.md`
+
+### [2026-12-05] — WL-686 — **ف4 (‏`WL-673/T1`): مُوائمُ HTTPS للاستدلالِ لا يخرجُ إلا عبرَ `EgressGate.send` بوجهةٍ مسجَّلة، ولا يُبنى بلا بوابةٍ حقيقيّةٍ (‏`INFERENCE_ADAPTER_EGRESS_GATE_REQUIRED`)، والمِقبسُ في ناقلٍ واحدٍ خارجَ الاستدلال، والحاجزُ `I13` يرسبُ على الطرقِ البديلةِ المعروفة (‏فحصٌ ساكنٌ بأفضلِ جهد)، ومراجعتا الجودةِ والأمنِ معالَجتان؛ بلا مزوِّدٍ ولا مفتاحٍ ولا وجهةٍ حقيقيّة، و`LIVE-81` مفتوح**
+
+- **المنفِّذ:** Perplexity Computer (‏Claude Opus 5.5)، وكيلٌ منفِّذٌ مفوَّضٌ من المنسِّقِ على الحزمةِ `WL-686` (‏`WL-673/T1`، الفجوةُ ف4 في `WL-681`).
+- **المسار والخطوة:** G6/`M6.05` («كلُّ خروجٍ خارجيٍّ مُصرَّحٌ ومسجَّل»)؛ الفرعُ `wl-686-inference-egress` من رأسِ التكامل `c01eee32`. `main` و`#545` لم يُمسّا؛ لا نشرَ ولا هجرة؛ لا ملفَّ في النطاقِ المحميِّ لـ`WL-429` (‏`tests/sim/tpm-ceremony-guard.test.mjs` ‏4/4 على الشجرةِ العاملةِ بما فيها غيرُ المتعقَّب).
+- **الحالةُ بعدَ العمل:** 🟡 منفَّذٌ مختبَرٌ على فرعٍ غيرِ مدموج؛ ف4 يُعَدُّ محلولاً عندَ الدمجِ لا قبلَه. `LIVE-81` مفتوحٌ (‏الاستدلالُ والخروجُ غيرُ مركَّبَين). `RISK-0054 = NO-GO`.
+- **ما تمَّ فعلاً:**
+  1. **`src/inference/adapters/https.mjs`:** نُزِعَ `node:https` و`requestFn` و`secureClientOptions` منه. يشترطُ `options.egress = { gate, actor, destination?, classification?, resourceId? }` و`gate` بوابةً حقيقيّةً (‏`EgressGate.isGenuine(gate)` ونموذجُها `EgressGate.prototype` بعينِه بلا `send` خاصّةٍ — بعدَ S-1؛ وكان `instanceof`) في كلِّ وضعٍ (‏الإنتاجُ بـ`STATE_ENV=production` وخارجُه)، وإلّا `INFERENCE_ADAPTER_EGRESS_GATE_REQUIRED` عندَ البناء؛ وفاعلٌ بلا `id` ⇒ `INFERENCE_ADAPTER_DECLARATION_INVALID`. كلُّ نداءٍ `egress.gate.send(...)` بقناةِ `inference`، والترويساتُ (‏ومنها المفتاحُ) في مُغلَّفٍ لا يُسجَّل. رفضُ البوابةِ ⇒ `INFERENCE_ADAPTER_EGRESS_REFUSED` ومعه `detail.egressCode`، وفشلُ النقلِ ⇒ `INFERENCE_ADAPTER_TRANSPORT_FAILED`، والمفتاحُ محجوبٌ من كلِّ رسالة.
+  2. **`src/egress/https-transport.mjs` (‏جديد):** `createHttpsEgressTransport` — الموضعُ الوحيدُ الذي يفتحُ مِقبساً لهذا المسار؛ يتّصلُ بـ`destination.uri` المسجَّلِ وحدَه، ويرفضُ `EGRESS_HTTPS_DESTINATION_MISMATCH` و`EGRESS_HTTPS_INSECURE` و`EGRESS_HTTPS_ENVELOPE_INVALID` (‏CR/LF)، والتعميةُ من `secureClientOptions`، ولجسمِ الردِّ سقفٌ (‏`EGRESS_HTTPS_MAX_RESPONSE_BYTES`). يُحقَنُ في البوابةِ عندَ التركيب.
+  3. **`src/egress/egress-gate.mjs`:** `envelope` اختياريٌّ يُمرَّرُ إلى الناقلِ ولا يُسجَّل، وحجمُ ترويساتِه يدخلُ في `bytes` المقيس (‏`envelopeSizeOf`) فلا يُهرَّبُ حجمٌ في الترويسات. `src/egress/index.mjs` كان يُصدِّرُ الناقل، وأُزيلَ ذلك بعدَ إعادةِ المراجعة (‏R-8، البندُ 9).
+  4. **`src/inference/adapters/contract.mjs`:** رمزانِ جديدان `EGRESS_GATE_REQUIRED`/`EGRESS_REFUSED`. **`src/inference/providers.mjs`:** `createDeclaredHttpsAdapter`/`declaredHttpsExecutor` يأخذانِ `egress` بدلَ `requestFn`.
+  5. **الاختبارات:** `tests/inference/https-egress.test.mjs` (‏جديد، 13/13 بعدَ معالجةِ المراجعتين): بلا بوابةٍ أو بشبيهٍ بها يُرفَضُ في الإنتاجِ وخارجَه؛ النداءُ يمرُّ بالبوابةِ ويُسجَّلُ `egress.sent` بلا المفتاح؛ وجهةٌ غيرُ مسجَّلةٍ ⇒ `EGRESS_DESTINATION_UNKNOWN`، ووجهةٌ غيرُ مأذونةٍ أو فاعلٌ غيرُ مأذونٍ ⇒ `EGRESS_NOT_AUTHORIZED`، ومخالفةُ العنوانِ ⇒ `EGRESS_HTTPS_DESTINATION_MISMATCH`، والخادمُ لا يتلقّى نداءً واحداً؛ ورفضُ الناقلِ لغيرِ `https` ولـCR/LF؛ وفحصٌ بنيويٌّ لإغلاقِ استيراداتِ `src/inference`. و`https-adapter.test.mjs` و`providers.test.mjs` صارا يمرّانِ ببوابةٍ حقيقيّة. والمِسنَدُ `tests/helpers/inference-egress.mjs` يُسجِّلُ وجهةَ اختبارٍ (‏`adapter:provider-test`) في **نسخةٍ مؤقّتةٍ** من حزمةِ السياسات — `config/policies.yaml` لم يتغيّر.
+  6. **الحاجز `scripts/guard-inference.mjs`:** `I6` يشترطُ `egress.gate.send(` و`EgressGate.isGenuine(` (‏بعدَ S-1) و`egress.gate.destinationUri(` (‏بعدَ L2) ويمنعُ `node:https`/`requestFn` في المُوائم، ويُشغِّلُه بلا بوابةٍ (‏إنتاجاً وخارجَه) فيقيسُ `EGRESS_GATE_REQUIRED`؛ و`I13` جديدٌ يمشي إغلاقَ استيراداتِ `src/inference` (‏18 وحدة) ويرسبُ على وحدةِ شبكةٍ أو `fetch(` أو استيرادِ الناقل. **طفراتٌ مقيسة:** `import 'node:https'` في `providers.mjs` ⇒ 1؛ `fetch(` فيه ⇒ 1؛ نزعُ `egress.gate.send(` ⇒ 1؛ `instanceof Object` بدلَ `EgressGate` ⇒ 1؛ الاستعادةُ ⇒ 0 (‏وطفراتُ `I13` بعدَ S-2 مقيسةٌ آليّاً في البندِ 8).
+  7. **الوثائق:** `docs/INFERENCE.md` §4-هـ؛ وفجواتُ `WL-682`–`WL-685` (‏محجوزةٌ لطلباتِ وكلاءَ آخرين في الدفعةِ نفسِها غيرِ مدموجة) مُعلَنةٌ في `config/work-log-ids.yaml` و`docs/audit/work-log-id-map.md` (‏سابقةُ `WL-529`؛ و`WL-682` صارَ له الطلبُ #693 برأسِ `b6630569`)؛ وعدّادُ ملفّاتِ الاختبارِ في `docs/ROOT_OF_TRUST.md` ‏312 ⇒ 314؛ وأُعيدَ توليدُ `docs/READINESS_REPORT.md` و`docs/HANDOFF.md` و`docs/roadmap/UNIFIED_DEBT_REGISTER.md`؛ وصفّا `egress`/`inference` في `config/unmounted-libraries.yaml` (‏نُزِعَ «لا يمرُّ بها اليومَ»، والوحدتانِ باقيتانِ غيرَ مركَّبتَين)؛ وصفّا `LIVE-81` في §4.6 و§8.
+  8. **معالجةُ المراجعتين (‏`docs/reviews/WL-686/`):** نُسِخَت مراجعتا الجودةِ والأمنِ كما وصلتا (‏`quality.md`، `security.md`)، وجدولُ الردِّ (‏`response.md`: البندُ ⇒ الكوميتُ ⇒ الاختبار). L1: الاسمُ `STATE_ENV` لا `XUUX_STATE_ENV`. L2: مخالفةُ العنوانِ المسجَّلِ تُرفَضُ قبلَ `gate.send` (‏`INFERENCE_ADAPTER_EGRESS_DESTINATION_MISMATCH`) بلا خصمِ حصّة. S-1: علامةٌ خاصّةٌ `#genuine` و`EgressGate.isGenuine()` وتجميدُ البوابة. S-2: `I13` موسَّعٌ (‏وحداتٌ ومعرِّفاتٌ و`import(` غيرُ حرفيٍّ و`require`) **فحصاً ساكناً بأفضلِ جهد**، مقيساً بـ13 طفرةً في `tests/tooling/guard-inference-i13.test.mjs` (‏جديد). S-3: الناقلُ يرفضُ `host` وترويساتِ التأطيرِ و`proxy-*` ويُثبِّتُ `servername` والتحقّقَ على المضيفِ المسجَّل، والمُوائمُ يرفضُها ثابتةً. S-4: مُهلةُ ناقلٍ افتراضيّةٌ 30 ثانية (‏`EGRESS_HTTPS_TIMEOUT`). S-5: جذرُ الثقةِ من سجلِّ الجهة (‏`EGRESS_HTTPS_TRUST_MISMATCH`، ويُفحَصُ في المُوائمِ قبلَ التفويض). S-6: خطأُ المِقبسِ يُلَفُّ ويُحجَبُ قبلَ `egress.refused`. S-7: `INFERENCE_ADAPTER_KEY_INVALID`.
+  9. **معالجةُ إعادةِ المراجعةِ الأمنيّة على `be9418db` (‏`docs/reviews/WL-686/security-rereview.md`، REQUEST CHANGES):** R-1 اعتمادياتُ البوابةِ وحالتُها خاصّة؛ R-3 لقطةٌ واحدةٌ للحمولةِ والظرفِ (‏`EGRESS_REQUEST_INVALID`)؛ R-6 الجهاتُ بلا نموذج؛ R-7 فحصُ `authHeader`/`authScheme` عندَ الإعلان؛ R-2/R-4 توسيعُ `I13` (‏21 طفرة)؛ R-8 `I14` وإزالةُ إعادةِ تصديرِ الناقل؛ وتصحيحُ صيغةِ الضمانِ في `docs/INFERENCE.md` و`response.md` إلى «بوابةٌ حقيقيّةٌ كما تُركَّبُ في الجذر (‏`LIVE-81` مفتوح)». والباقي ديونٌ مستقلّة: `EGRESS-R5` و`EGRESS-R8` و`EGRESS-R9`. الدمجُ محظورٌ حتّى قبولِ المراجعِ الأمنيِّ النهائيِّ ونجاحِ CI.
+  10. **المراجعةُ الأمنيّةُ النهائيّة** (‏وكيلٌ غيرُ المنفِّذ؛ ليست موافقةً بشريّة) على `f063c361`: موافقةٌ بشروط — `docs/reviews/WL-686/security-rereview-final.md`. أُغلِقَت R-1 وR-3 وR-6 وR-7 مقيسةً بمجسّات، وR-2/R-4 بباقٍ ساكنٍ مُعلَن؛ وR-5 والباقي من R-8 وR-9 مفتوحةٌ في `EGRESS-R5`/`R8`/`R9`، وثقةُ جذرِ التركيب (‏P1d) تحتَ `LIVE-81`. والثغرتانِ المنخفضتانِ N-1/N-2 مسجَّلتانِ في صفِّ `EGRESS-R8` و`docs/INFERENCE.md` §4-هـ. شرطُ الدمج: CI كاملٌ أخضرُ على الرأسِ بعدَ دمجِ التكامل.
+  11. **دمجُ التكامل** (‏`e1e9141f` ثمّ `7ae8e4ce` وفيهما #694 و#695 و#698) بلا دفعٍ قسريّ: صفُّ `LIVE-81` في §8 يجمعُ عنوانَ `WL-688` (‏خمسُ وحدات) وخليّةَ ف4، وحُذِفَت فجوةُ `WL-686` من حجزِ الترقيم، والعدّادُ 320 في `docs/ROOT_OF_TRUST.md`. لم يمسَّ الدمجُ `src/egress/**` ولا `src/inference/adapters/https.mjs` ولا `scripts/guard-inference.mjs`.
+- **الدليل (‏على رأسِ معالجةِ المراجعتين):** `node --test tests/inference/*.test.mjs tests/egress/*.test.mjs tests/notifications` ⇒ 141 اختباراً: 139 ناجحاً · 0 فاشلاً · 2 متروكانِ (‏اختبارا الإرسالِ الحيِّ للإشعاراتِ، سابقانِ لهذا العمل)؛ `tests/tooling/guard-inference-i13.test.mjs` ‏1/1 (‏ضابطٌ ⇒ 0 و13 طفرةً ⇒ 1، ويرسبُ على الحاجزِ القديم)؛ `tests/tooling/unmounted-libraries.test.mjs` ‏6/6؛ `tests/sim/tpm-ceremony-guard.test.mjs` ‏4 ناجحةً · 4 متروكةً (‏`pwsh` غيرُ متاحٍ في هذه البيئة، والمتروكُ نفسُه على الأساس)؛ مِسبارُ المراجعِ الأمنيِّ (‏P1–P9) أُعيدَ مؤقّتاً ثمّ حُذِف: P1 لا يُبنى (‏النموذجُ مُجمَّد)، وP1b ⇒ `EGRESS_GATE_REQUIRED`، وP3 ⇒ `KEY_INVALID`، وP4 ⇒ `DECLARATION_INVALID`، ولا تسرّبَ في P2/P9؛ `npm run guard:inference` ⇒ 0؛ `npm run typecheck` و`npm run build` و`eslint` و`prettier` على الملفّاتِ المعدَّلة ⇒ 0.
+- **ما لم يتمَّ ولماذا:**
+  - لا مزوِّدَ حقيقيَّ ولا مفتاحَ ولا وجهةَ في `config/policies.yaml` — مدخلاتُ المالكِ م1/م2/م7 في `WL-673`.
+  - لا تركيبَ لـ`inference` ولا `egress` في مسارٍ يُشغَّل — لا مستهلِكَ مُشغَّلٌ (‏م3)، فـ`LIVE-81` مفتوح.
+  - ف4 لا يُعلَنُ مغلقاً قبلَ الدمجِ والمراجعة.
+- **الديون:** لا صفَّ أُغلِق. `LIVE-81` مفتوحٌ بملاحظةٍ مؤرَّخة. المصفوفة 68: D=49 · C=15 · B=2 · E=2 · A=0 · F=0. `RISK-0054 = NO-GO`.
+- **الـcommit:** على الفرع `wl-686-inference-egress`.
+- **الأثر على المسارات الأخرى:** `notifications` غيرُ متأثِّرةٍ (‏`envelope` اختياريٌّ في البوابة، واختباراتُها خضراء). من يُركِّبُ الاستدلالَ لاحقاً يحقنُ بوابةً بناقلِ `createHttpsEgressTransport` ووجهةً مسجَّلةً مأذونة. `docs/CURRENT_STATE.md` غيرُ متأثِّرٍ — لا سلوكَ إنتاجيٌّ مُشغَّلٌ تغيّر.
+- **الملفات المتأثرة:**
+  - `config/work-log-ids.yaml`
+  - `docs/reviews/WL-686/security-rereview-final.md`
+  - `tests/tooling/guard-doc-counts.test.mjs` — العددُ المثبَّتُ لصفوفِ §8 من 68 إلى 71 وC من 15 إلى 18 بدخولِ `EGRESS-R5`/`R8`/`R9` (‏سابقةُ `WL-680`)؛ لا تأكيدَ حُذِفَ ولا خُفِّف.
+  - `config/unmounted-libraries.yaml`
+  - `tests/egress/egress-gate-hardening.test.mjs`
+  - `docs/HANDOFF.md`
+  - `docs/INFERENCE.md`
+  - `docs/READINESS_REPORT.md`
+  - `docs/ROOT_OF_TRUST.md`
+  - `docs/audit/work-log-id-map.md`
+  - `docs/roadmap/05-work-log.md`
+  - `docs/roadmap/06-debt-register.md`
+  - `docs/reviews/WL-686/quality.md`
+  - `docs/reviews/WL-686/response.md`
+  - `docs/reviews/WL-686/security.md`
+  - `docs/roadmap/UNIFIED_DEBT_REGISTER.md`
+  - `PROJECT_STATUS.md`
+  - `scripts/guard-inference.mjs`
+  - `src/egress/egress-gate.mjs`
+  - `src/egress/https-transport.mjs`
+  - `src/inference/adapters/contract.mjs`
+  - `src/inference/adapters/https.mjs`
+  - `src/inference/providers.mjs`
+  - `tests/helpers/inference-egress.mjs`
+  - `tests/inference/https-adapter.test.mjs`
+  - `tests/inference/https-egress.test.mjs`
+  - `tests/inference/providers.test.mjs`
+  - `tests/tooling/guard-inference-i13.test.mjs`
+### [2026-12-05] — WL-685 — **فجوةُ ف2 بقرارِ المالكِ م10 = أ: خطوةُ محاكي TPM في وظيفةٍ متوازيةٍ `tpm-sim`، و«فحص الجودة الكامل» صارَ وظيفةَ حكمٍ تحتاجُ الحزمةَ والمحاكي معاً وتسقطُ بأيِّ نتيجةٍ غيرِ `success`؛ لا اختبارَ حُذِفَ ولا تخطٍّ ولا مهلةٌ رُفِعَت (‏60)، وحمايةُ `main` لم تُمَسّ**
+
+- **المنفِّذ:** Perplexity Computer (‏Claude Opus 5.5، وكيلُ التنفيذِ `ci_engineer`) بتكليفٍ من الجذرِ تنفيذاً لقرارِ المالكِ م10 = أ في `WL-681` (‏توجيهُ المالكِ 2026-12-05).
+- **المسار والخطوة:** الفرعُ `wl-685-ci-tpm-parallel-job` من رأسِ التكامل `c01eee32` (‏`#691`). `main` و`#545` لم يُمسّا؛ لا نشرَ ولا هجرة؛ حمايةُ الفروعِ لم تُمَسّ (‏قُرِئَت فقط).
+- **الحالةُ بعدَ العمل:** 🟨 منفَّذٌ ومختبرٌ محلّيّاً، وCI الطلبِ أخضرُ (‏التشغيلة `47547594974`)، والمراجعةُ التقنيّةُ اعتمدَت بلا ملاحظةٍ حاجبة. لا دمج. لا دينَ أُغلِق؛ ف2 تُغلَقُ بعدَ الدمجِ وقياسِ الزمن. `RISK-0054 = NO-GO`.
+- **ما تمَّ فعلاً:**
+  1. **القياسُ قبلَ التعديل:** `git hash-object .github/workflows/ci.yml` على `c01eee32` = `5e6218f98fe37a7020c14362d8fe159413199422`، مطابقٌ للمطلوب. وحمايةُ `main` وفرعِ التكاملِ (‏`gh api …/protection`، قراءةً): `contexts = ["فحص الجودة الكامل"]` و`app_id` 15368.
+  2. **`ci.yml` — أربعُ وظائف:**
+     - `validate` («فحص الجودة — الحزمة والحواجز»): كلُّ ما كانَ فيها حرفيّاً سوى خطوةِ المحاكي ورفعِ أثرِها (‏85 ⇒ 83 خطوة). جردُ `/tmp` وترتيبُ الاختباراتِ لم يتغيّرا (‏المحاكي كانَ قبلَ الجردِ أصلاً).
+     - `tpm-sim` (‏جديدة، بلا `needs` فتجري متوازية): جلبٌ كامل (‏`fetch-depth: 0` لكوميتِ تجميدِ `tpm-ceremony-guard`)، و`npm ci`، وشرطُ pidfd (‏`LIVE-47`) بنصِّه نفسِه، والبناء، ثمّ الخطوةُ نفسُها `bash scripts/tpm-sim-ci.sh` (‏السكربتُ بلا تعديل، blob محميّ) ورفعُ `tpm-sim-tap`. السقفُ 60 لا أعلى، ولا `if:` على الوظيفةِ ولا على الخطوة.
+     - `quality-gate` (‏جديدة، **«فحص الجودة الكامل»**): `needs: [validate, tpm-sim]` و`if: always()`، واستنساخٌ متناثرٌ لملفِّ الحكمِ وحدَه، ثمّ `node scripts/ci-needs-verdict.mjs` على `toJSON(needs)`.
+     - `gate-report`: تقرأُ `quality-gate` بدلَ `validate`.
+  3. **لماذا يبقى السياقُ المطلوبُ قائماً وحاجباً:** GitHub يُسمّي فحصَ الوظيفةِ (‏بلا مصفوفة) باسمِها `name:`، فالسياقُ «فحص الجودة الكامل» يظهرُ على كلِّ طلبٍ ودفعٍ من وظيفةِ الحكم، ولا تحملُ الاسمَ وظيفةٌ أخرى. والوظيفةُ المطلوبةُ المتخطّاةُ تُقرأُ في الحمايةِ نجاحاً، فلا شرطَ عليها إلّا `always()`. والحكمُ: كلُّ وظيفةٍ في `EXPECTED_JOBS` يجبُ أن تكونَ `success` حرفيّاً. فـ`failure` و`cancelled` (‏ومنه بلوغُ السقف) و`skipped` وغيابُ النتيجةِ سقوط، وافتراقُ `EXPECTED_JOBS` عن `needs` سقوط، وغيابُ المُدخَلِ أو فسادُه خروجٌ بـ2.
+  4. **ما يتبعُ الاسمَ:** `scripts/check-scope-drift.mjs` (‏مُصنِّفُ `LIVE-16`) صارَ يحكمُ بالشكلين، بثوابتَ في `CI_JOB_NAMES`: خطوةُ حكمِ `quality-gate` تبعٌ مستثنى، وسقوطُ `tpm-sim` أجنبيّ، والشكلُ القديمُ كما كان. والاختباراتُ التي تقرأُ اسمَ `validate` أو حاجةَ `gate-report` حُدِّثَت لأنّها تقيسُ البنيةَ، لا لإخفاءِ سقوط: `ops-1-adversarial` ‏ب٧، و`scope-drift-check` ‏م٨، و`ci-gates` ‏WL-286. وتعليقُ `REQUIRED_CONTEXT` في `verify-bot-pr-ci.mjs`؛ وقيمتُه لم تتغيّر.
+  5. **اختبارٌ جديد** `tests/tooling/ci-needs-verdict.test.mjs` (‏21): يُشغِّلُ السكربتَ عمليّةً منفصلةً على `success` و`failure`/`cancelled`/`skipped`/`neutral`/`SUCCESS`/فارغ لكلِّ وظيفة، وعلى الغيابِ والافتراقِ والفساد. ويقيسُ البنيةَ محلَّلة: الاسمُ المطلوبُ على وظيفةٍ واحدة، و`needs` = كلُّ وظيفةٍ سواها وسوى `gate-report`، ولا `continue-on-error`، والمحاكي في `tpm-sim` وحدَها بلا شرط، وكلُّ سقفٍ ≤ 60، وشرطُ pidfd بنصٍّ واحدٍ في الوظيفتين.
+  6. **عدّادُ الوثائق:** ملفُّ الاختبارِ الجديدُ رفعَ العدَّ 312 ⇒ 313، فحُدِّثَ سطرُ `npm test` في `docs/ROOT_OF_TRUST.md` (‏`guard:doc-counts`).
+  7. **الترقيم:** `WL-682`–`WL-684` موزَّعةٌ لحزمٍ أخرى لم تُدمَجْ في `c01eee32`، فأُعلِنَت فجواتٍ محجوزةً في `config/work-log-ids.yaml` و`docs/audit/work-log-id-map.md` (‏سابقةُ `WL-529`)، وتُحذَفُ عندَ دمجِ طلباتِها.
+  8. **القياسُ على CI الطلب** (‏التشغيلة [`47547594974`](https://github.com/ovvvog/xuux/actions/runs/47547594974)، `pull_request`، الرأس `40512067`، كلُّها ناجحة):
+
+     | الوظيفة | من ⇐ إلى (‏UTC) | المدّة |
+     | --- | --- | --- |
+     | `validate` | 17:23:47 ⇐ 17:55:31 | 31د 44ث |
+     | `tpm-sim` (‏متوازية) | 17:23:48 ⇐ 17:29:01 | 5د 13ث (‏خطوةُ المحاكي 4د 43ث) |
+     | `quality-gate` | 17:55:32 ⇐ 17:55:36 | 4ث |
+     | `gate-report` | 17:55:38 ⇐ 17:55:42 | 4ث |
+
+     الاختبارات: الحزمةُ `tests 4095` · `pass 3896` · `fail 0` · `skipped 199`. والمحاكي `393` · `391` · `0` · `2`، مطابقٌ لتشغيلةِ الأساس `47522906097` (‏فلم يضِعْ اختبارٌ بالنقل). وسجلُّ الحكم: `✓ validate: success` و`✓ tpm-sim: success` و`CI_NEEDS_ALL_SUCCESS`. والسياقُ «فحص الجودة الكامل» على الرأسِ واحدٌ ناجحٌ (‏`app_id` 15368). **عيّنةٌ واحدةٌ والهامشُ غيرُ مُثبَت:** سرعةُ المُشغِّلِ تتفاوتُ كثيراً (‏الأساسُ في وظيفةٍ واحدةٍ أخذَ 53د 22ث، والخطوةُ 4د 22ث–5د 34ث في آخرِ خمسِ تشغيلاتٍ على التكامل). فالمكسبُ المقيسُ خروجُ نحوِ 4.5–5.5 د من المسارِ الحرج، لا رقمُ 31د 44ث.
+  9. **المراجعة** ([`docs/reviews/WL-685/ci.md`](../reviews/WL-685/ci.md) نسخةً حرفيّة، والردُّ في [`response.md`](../reviews/WL-685/response.md)): اعتمادٌ تقنيّ. وقُبِلَت L-1: صارَت أسبابُ الفجواتِ بأرقامِها (‏`WL-682` ← `#693`، و`WL-684` ← `#694`، و`WL-683` محجوزٌ لحزمةِ الجذرِ بلا طلبٍ مفتوحٍ بعد). وأيُّ طلبٍ من الثلاثةِ يُدمَجُ ثانياً يحذفُ الاستثناءَ الذي لم يبقَ له محلّ.
+- **طلبُ إذنٍ منفصلٌ للمالك (‏لم يُنفَّذ):** حمايةُ `main` لا تحتاجُ تغييراً ليبقى المحاكي داخلَ البوابة، لأنّ «فحص الجودة الكامل» لا يخضرُّ إلّا بنجاحِ `tpm-sim`. ودفاعاً في العمق، **يجوزُ للمالكِ** إضافةُ السياقِ «اختبارات محاكي TPM على swtpm (WL-374 · WL-685) — وظيفة متوازية» (‏`app_id` 15368) إلى `required_status_checks` على `main` وفرعِ التكامل. وكلفتُه أنّ تغييرَ اسمِ الوظيفةِ لاحقاً يُعلِّقُ كلَّ طلب. التوصية: لا إضافة؛ يكفي الحكمُ الجامعُ واختبارُه.
+- **ما لم يتمَّ ولماذا:**
+  - الحزمةُ الكاملةُ (‏`npm test`) لم تُشغَّل محلّيّاً (‏40–55 د وتحتاجُ PostgreSQL)، والاعتمادُ على CI الطلب.
+  - لم يُضَفْ جردُ `/tmp` حولَ المحاكي في `tpm-sim`؛ لم يكن يُقاسُ قبلُ، وإضافتُه خارجَ نطاقِ النقل.
+  - إغلاقُ ف2 بعدَ الدمج. والزمنُ عيّنةٌ واحدة (‏البند 8)، فإثباتُ الهامشِ يحتاجُ تشغيلاتٍ بعدَ الدمج.
+- **الديون:** لا تغيير. المصفوفة 68: D=49 · C=15 · B=2 · E=2 · A=0 · F=0. `RISK-0054 = NO-GO`.
+- **الـcommit:** على الفرع `wl-685-ci-tpm-parallel-job`.
+- **الدليل:** `node --test tests/tooling/ci-needs-verdict.test.mjs` ‏21/21؛ `tests/external-review/scope-drift-check.test.mjs` ‏27/27؛ `tests/external-review/ops-1-adversarial.test.mjs` ‏81/81؛ `tests/tooling/ci-gates.test.mjs` وبقيّةُ قارئي `ci.yml` ناجحة؛ `npm run lint` و`typecheck` و`format:check` و`build` ‏0؛ والحواجزُ في §الأثر.
+- **الأثر:** يخرجُ زمنُ المحاكي (‏4.5–6.1 د مقيسةً في `WL-679` §1) من أطولِ وظيفةٍ تحتَ سقفِ 60 د، ويبقى المحاكي حاجباً للدمجِ بالسياقِ المطلوبِ نفسِه.
+- **غيرُ متأثِّرٍ:** `docs/roadmap/06-debt-register.md` — ف2 فجوةٌ في حزمةِ `WL-681` لا صفُّ دَين، ولا دينَ تغيّرت حالُه.
+- **الملفات المتأثرة:**
+  - `.github/workflows/ci.yml`
+  - `scripts/ci-needs-verdict.mjs`
+  - `scripts/check-scope-drift.mjs`
+  - `scripts/verify-bot-pr-ci.mjs`
+  - `tests/tooling/ci-needs-verdict.test.mjs`
+  - `tests/tooling/ci-gates.test.mjs`
+  - `tests/external-review/scope-drift-check.test.mjs`
+  - `tests/external-review/ops-1-adversarial.test.mjs`
+  - `config/work-log-ids.yaml`
+  - `docs/audit/work-log-id-map.md`
+  - `docs/decisions/WL-679-ci-job-duration-margin.md`
+  - `docs/CURRENT_STATE.md`
+  - `docs/ROOT_OF_TRUST.md`
+  - `docs/HANDOFF.md`
+  - `PROJECT_STATUS.md`
+  - `docs/roadmap/05-work-log.md`
+  - `docs/reviews/WL-685/ci.md`
+  - `docs/reviews/WL-685/response.md`
+
+### [2026-12-05] — WL-684 — **`LIVE-68`: تطبيقُ رقعتَي نشرِ حدِّ القارئِ بقرارِ المالكِ م1 (‏`WL-681` §10.4): `production-runtime.mts` ‏`67aa6a5b` ⇒ `5b6ebe24` بالبصماتِ حرفاً، وخريطةُ `WL684_OWNER_AUTHORIZED` في حارسِ `WL-429`، و3/3 وخمسُ طفراتٍ تسقط؛ منفَّذٌ مختبَرٌ غيرُ مغلق. `RISK-0054 = NO-GO`**
+
+- **المنفِّذ:** Perplexity Computer (‏Claude Opus 5.5، وكيلُ التنفيذِ للحزمِ المحميّة) بقرارِ المالكِ م1 (‏`LIVE-68` = س1) في `docs/decisions/WL-681-owner-reviewer-decision-package.md` وتوجيهِه المؤرَّخِ 2026-12-05.
+- **المسار والخطوة:** `WL-681` §15 الصفّ 1. الفرعُ `wl-684-live68-reader-floor` من رأسِ التكامل `c01eee32`. `main` و`#545` لم يُمسّا؛ لا نشرَ ولا هجرة؛ لا مهلةَ ولا تخطّيَ أُضيف.
+- **الحالةُ بعدَ العمل:** 🟨 `LIVE-68` منفَّذٌ مختبَرٌ (‏غيرُ مدموجٍ، فغيرُ مغلق). `RISK-0054 = NO-GO`.
+- **ما تمَّ فعلاً:**
+  1. **إعادةُ القياسِ قبلَ التطبيق** (‏`git hash-object` و`sha256sum`)، مطابقةٌ لـ§10.4 حرفاً:
+     - `src/root-of-trust/production-runtime.mts` ‏`67aa6a5b118958f97d2fb1ffdda5d934509ef70d` / `649fb4be…fdc8`.
+     - `tests/helpers/production-sovereign-rig.mjs` ‏`b09c31f976b3cb578eef679d961fb53f2bed059e` / `bac47fda…4163`.
+     - `src/root-of-trust/halt-switch.mts` ‏`617b2708…` / `609c1f01…2896` (‏للتحقّقِ أنّه لا يُمَسّ).
+     - الرقعتان: `WL-673-live-68-reader-floor.patch` ‏`e35095ea82daea9da5f3f1795ffe1f00e2fc6a0795a7fb722521e885558bb072`، و`-tests.patch` ‏`c08ef1d4036c5dfe933875bbdb93519f725b7c70b95faa20fb9b4e166e66738f`. و`git apply --check` ناجحٌ لكلتَيهما.
+  2. **التطبيقُ بالترتيب** ثمّ القياس: `production-runtime.mts` ‏`5b6ebe245baea7f67e78a90f59fc8b76a34e1736` / `459feef8…b231`، والحزامُ ‏`2b09d51a66f89bc50073f915d07d15c7bfbba400` / `814bb13f…6a1f`، والاختبارُ الجديدُ ‏`c337feb7f500f91c49593e5dbb86f430f67d9e22` / `3a44a955…0136` — مطابقةٌ لـ§10.4. و`halt-switch.mts` باقٍ `617b2708`.
+  3. **الإذنُ في الحارس:** خريطةٌ مسمّاةٌ `WL684_OWNER_AUTHORIZED` في `tests/sim/tpm-ceremony-guard.test.mjs` بملفٍّ واحدٍ وبصمتِه `5b6ebe24…`، مقدَّمةٌ في سلسلةِ «أحدثِ إذنٍ لكلِّ مسار» (‏فإرجاعُ الملفِّ إلى `67aa6a5b` رفضٌ). قيسَ قبلَها: الحارسُ يرسبُ مسمّياً `src/root-of-trust/production-runtime.mts` وحدَه؛ وبعدَها ينجح.
+  4. **الطفراتُ الخمسُ الموثَّقةُ** في `docs/owner-approvals/WL-673-console-and-halt-chain.md` ②، كلٌّ على `production-runtime.mts` ثمّ `npm run build` ثمّ الاختبارُ، ثمّ أُعيدَ الملفُّ (‏قيسَ `5b6ebe24` بعدَها):
+     - لا نشرَ عندَ الرفع ⇒ يسقطُ ①.
+     - لا نشرَ عندَ الإقلاع ⇒ يسقطُ ① و②.
+     - التخفيض (‏`current === value` بدلَ `>=`) ⇒ يسقطُ ②.
+     - إبقاءُ التالف ⇒ يسقطُ ②.
+     - قبولُ النسبيّ ⇒ يسقطُ ③.
+  5. **الترقيم:** `WL-682` و`WL-683` محجوزانِ لطلبَي المنسِّقِ غيرِ المدموجَين، فأُعلِنا فجوتَين في `config/work-log-ids.yaml` تُحذَفانِ عندَ دمجِهما (‏سابقةُ `WL-529`)، وشُرِحا في `docs/audit/work-log-id-map.md`.
+  6. **العدّاد:** ملفُّ الاختبارِ الجديدُ يرفعُ عددَ ملفّاتِ الاختبارِ 312 ⇒ 313 في `docs/ROOT_OF_TRUST.md` (‏`guard:doc-counts`).
+- **الدليل:**
+  - `npm run build` ⇒ 0، `npm run typecheck` ⇒ 0، `npm run lint` ⇒ 0.
+  - `node --test tests/production/wl-673-reader-floor-publish.test.mjs tests/root-of-trust/production-runtime*.test.mjs tests/root-of-trust/halt-switch*.test.mjs tests/sim/tpm-ceremony-guard.test.mjs` ⇒ 114 اختباراً: 108 نجاح، 0 رسوب، 6 تخطٍّ بيئيٌّ قائمٌ قبلَ الرقعة (‏`XUUX_HSM_TEST` غيرُ معلَن ×2، و`pwsh` غيرُ متاح ×4). والجديدُ 3/3.
+  - `npm run guard:project-state` ⇒ 0. والمجموعةُ الكاملةُ (‏ومنها ما يلزمُه PostgreSQL) على CI.
+- **ما لم يتمَّ ولماذا:**
+  - `LIVE-68` لا يُغلَق: يُغلَقُ بعدَ الدمجِ وبحكمِ المعيار. و`verifyHistory()` لا يقارنُ بالحدّ (‏مقصودٌ في `WL-673` ②)، والقيدُ المعلَنُ للمضيفِ الواحدِ باقٍ.
+  - `halt-switch.mts` و`scripts/worker.mjs` لم يُمَسّا بقرارِ م1.
+- **الديون:** `LIVE-68` منفَّذٌ مختبَرٌ (‏§4.6 و§8)، صنفُه B بلا تغيير. المصفوفة 68: D=49 · C=15 · B=2 · E=2 · A=0 · F=0. `RISK-0054 = NO-GO`.
+- **الـcommit:** على الفرع `wl-684-live68-reader-floor`.
+- **الأثر على المسارات الأخرى:** `WL-688` (‏م2) مكدَّسٌ على هذا الفرع، وخريطةُ §10.6 تُكرِّرُ بصمةَ `5b6ebe24` نفسَها.
+- **غيرُ متأثِّرٍ:** `docs/CURRENT_STATE.md` — لقطةٌ مؤرَّخةٌ بالكوميت، والرقعةُ غيرُ مدموجةٍ بعد؛ تُحدَّثُ بعدَ الدمج.
+- **الملفات المتأثرة:**
+  - `src/root-of-trust/production-runtime.mts`
+  - `tests/helpers/production-sovereign-rig.mjs`
+  - `tests/production/wl-673-reader-floor-publish.test.mjs`
+  - `tests/sim/tpm-ceremony-guard.test.mjs`
+  - `config/work-log-ids.yaml`
+  - `docs/audit/work-log-id-map.md`
+  - `docs/ROOT_OF_TRUST.md`
+  - `docs/roadmap/06-debt-register.md`
+  - `docs/roadmap/UNIFIED_DEBT_REGISTER.md`
+  - `docs/roadmap/05-work-log.md`
+  - `PROJECT_STATUS.md`
+  - `docs/HANDOFF.md`
 
 ### [2026-12-05] — WL-681 — **حزمةُ قرارِ المالكِ والمراجعِ الموحَّدة (‏`XUUX — OWNER & REVIEWER DECISION PACKAGE`): 8 مشكلاتٍ جذريّة، و17 ديناً غيرَ `D` و6 فجوات، و10 قراراتٍ للمالكِ وقرارٌ للمراجعِ و3 مشتركة، وبصماتُ الحزمِ المحميّةِ مقيسةٌ على `28615b5b`؛ لا تغييرَ محميّاً ولا إذن. `RISK-0054 = NO-GO`**
 

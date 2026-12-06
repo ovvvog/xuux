@@ -409,6 +409,34 @@ test('static: حارسُ نطاقِ الإقلاعِ الإنتاجيِّ (WL-41
     'src/production/entrypoint.mjs': 'aa50a575ed1d8a7f13234a25a74a27a5d9b2637f',
     'src/root-of-trust/production-runtime.mts': '67aa6a5b118958f97d2fb1ffdda5d934509ef70d',
   }));
+  // قرارُ المالكِ م1 (‏`LIVE-68` = س1) في حزمةِ القرارِ `WL-681` (‏§10.4 و§15 الصفّ 1،
+  // `docs/decisions/WL-681-owner-reviewer-decision-package.md`)، وتوجيهُ المالكِ المؤرَّخُ 2026-12-05: إذنٌ صريحٌ
+  // بتطبيقِ `docs/owner-approvals/WL-673-live-68-reader-floor.patch` (‏SHA-256 `e35095ea…b072`) ورقعةِ اختباراتِها
+  // (‏`c08ef1d4…738f`) كما هما. استثناءٌ مسمّى مؤرَّخٌ **بملفٍّ واحدٍ** هو موضعُ `LIVE-68` في مدخلةِ `WL-684` — نشرُ
+  // حدِّ عهدِ القارئِ في `production-runtime.mts` (‏`67aa6a5b` ⇒ `5b6ebe24`). **ولا يمسُّ `halt-switch.mts`**
+  // (‏يبقى على بصمةِ `WL-663`). **وهذا الاستثناءُ لا يُضعِفُ شيئًا آخرَ:** بقيةُ النطاقِ المحميِّ ومدخلةُ `R3-A-01`
+  // و`SUPPORTED_FRESHNESS_BACKENDS` كما كانتْ. **والاستثناءُ مربوطٌ بالبصمةِ المعتمدةِ لا بالمسارِ وحدَه:** أيُّ
+  // تعديلٍ لاحقٍ — ولو سطرًا — يُعيدُ الملفَّ محميًّا، وإرجاعُه إلى `67aa6a5b` رفضٌ لا قبول.
+  const WL684_OWNER_AUTHORIZED = new Map(Object.entries({
+    'src/root-of-trust/production-runtime.mts': '5b6ebe245baea7f67e78a90f59fc8b76a34e1736',
+  }));
+  // قرارُ المالكِ م2 (‏ن1) في حزمةِ القرارِ `WL-681` (‏§10.6، `docs/decisions/WL-681-owner-reviewer-decision-package.md`)،
+  // وتوجيهُ المالكِ المؤرَّخُ 2026-12-05 («إذنٌ واحدٌ بخريطةِ بصماتٍ مجمَّعةٍ تضمُّ WL-668 ووصلَ LIVE-80 والديوانَ وفقَ ش3»):
+  // استثناءٌ مسمّى مؤرَّخٌ **بالملفّاتِ السبعةِ** التي يسمّيها هذا الحارسُ عندَ تطبيقِ `WL-668-production-entry-door.patch`
+  // (‏SHA-256 `8f461bdd…`) ثمّ `WL-673-live-80-factor-secrets-wiring.patch` (‏`abf83864…`) ثمّ `WL-673-console-gateway.patch`
+  // (‏`e520a42c…`) — مدخلةُ `WL-688`. `production-runtime.mts` على بصمةِ م1 نفسِها (‏`5b6ebe24`، `WL-684`)، و`db.mjs`
+  // و`factor-secrets-credential-dir.mjs` يدخلانِ الإغلاقَ بلا تغيير. **ولا يمسُّ `halt-switch.mts`** ولا مدخلةَ `R3-A-01`
+  // ولا `SUPPORTED_FRESHNESS_BACKENDS`. **والاستثناءُ مربوطٌ بالبصمةِ المعتمدةِ لا بالمسارِ وحدَه:** أيُّ تعديلٍ لاحقٍ —
+  // ولو سطرًا — يُعيدُ الملفَّ محميًّا.
+  const WL688_OWNER_AUTHORIZED = new Map(Object.entries({
+    'scripts/production-entry.mjs': '361912d0b1aedf99ba67ba0d0eb05b57f7674547',
+    'src/door/production-door.mjs': 'ffce9482e3870e422959582de213f28704f37acb',
+    'src/persistence/db.mjs': '8e543cb45b852da91ea84d4c59cc6682f4d52f94',
+    'src/authn/factor-secrets-credential-dir.mjs': 'a3d215714457387bf3e862e296a4b4595ab77eb8',
+    'src/console/royal-console.mjs': '8317b4a213e9f40121cc641296532a136684c310',
+    'src/transport/problem.mjs': '0ec199998e1d4efa00f9defad0f553983282ff68',
+    'src/root-of-trust/production-runtime.mts': '5b6ebe245baea7f67e78a90f59fc8b76a34e1736',
+  }));
   const currentBlob = (f) => spawnSync('git', ['hash-object', '--', f], { cwd: root, encoding: 'utf8' }).stdout.trim();
   const PROTECTED_DIRS = ['src/production/', 'src/root-of-trust/'];
   const isProtected = (f) => NAMED_PROTECTED.includes(f) || PROTECTED_DIRS.some((d) => f.startsWith(d)) || closure.has(f);
@@ -449,11 +477,13 @@ test('static: حارسُ نطاقِ الإقلاعِ الإنتاجيِّ (WL-41
     assert.equal(after, before, `مدخلةُ ${CONTRACT_ENTRY} في ${CONTRACT_PATH} عُدِّلَتْ في هذه الدفعةِ — هذا خارجَ نطاقِ الدفعةِ (يجوزُ تحديثُ غيرِها من المدخلاتِ)`);
   }
 
-  // القبولُ بالبصمةِ من **أحدثِ إذنٍ مسمّى لكلِّ مسارٍ** (WL-665 ثمّ WL-663 ثمّ WL-534 ثمّ WL-516 ثمّ WL-515 ثمّ WL-493 ثمّ WL-492 ثمّ WL-491 ثمّ WL-488 ثمّ WL-478 ثمّ WL-465 ثمّ WL-461 ثمّ WL-434): الإذنُ
+  // القبولُ بالبصمةِ من **أحدثِ إذنٍ مسمّى لكلِّ مسارٍ** (WL-688 ثمّ WL-684 ثمّ WL-665 ثمّ WL-663 ثمّ WL-534 ثمّ WL-516 ثمّ WL-515 ثمّ WL-493 ثمّ WL-492 ثمّ WL-491 ثمّ WL-488 ثمّ WL-478 ثمّ WL-465 ثمّ WL-461 ثمّ WL-434): الإذنُ
   // اللاحقُ يُثبّتُ بصمةً جديدةً فيُلغي حُكمَ البصمةِ الأقدمِ على المسارِ نفسِهِ (إرجاعُ الملفِ
   // إلى بصمةٍ سابقةٍ رفضٌ لا قبولٌ)، والملفاتُ التي لأحدها وحدَه إذنٌ تبقى على بصمتِه.
   const ownerAuthorizedBlob = (f) => {
     const expected =
+      WL688_OWNER_AUTHORIZED.get(f) ??
+      WL684_OWNER_AUTHORIZED.get(f) ??
       WL665_OWNER_AUTHORIZED.get(f) ??
       WL663_OWNER_AUTHORIZED.get(f) ??
       WL534_OWNER_AUTHORIZED.get(f) ??

@@ -101,15 +101,29 @@ export const SELF_STALE_STEPS = Object.freeze({
 });
 
 /**
+ * أسماءُ الوظائفِ في `ci.yml` منذُ `WL-685` (‏قرارُ المالكِ م10 = أ): الحزمةُ والحواجزُ في `validate`
+ * باسمِ `suite`، و«فحص الجودة الكامل» صارَ اسمَ وظيفةِ الحكمِ `quality-gate` التي تسقطُ **تبعاً** لما
+ * تحتاجُه، وخطوتُها الوحيدةُ ذاتُ الحكمِ `verdictStep`. وقبلَ `WL-685` كانَ «فحص الجودة الكامل» اسمَ
+ * `validate` نفسِها بخطواتِها — فتُحلَّلُ خطواتُ الوظيفتين كلتيهما وتُستثنى خطوةُ الحكمِ وحدَها، فيُحكَمُ على
+ * تشغيلةٍ بأيِّ الشكلين صحيحاً. ووظيفةُ محاكي TPM (‏`tpm-sim`) ليست موضعَ إخفاقٍ ذاتيٍّ مرجعيٍّ: سقوطُها أجنبيّ.
+ */
+export const CI_JOB_NAMES = Object.freeze({
+  suite: 'فحص الجودة — الحزمة والحواجز',
+  requiredGate: 'فحص الجودة الكامل',
+  verdictStep: 'حكم البوابة — كل وظيفة مطلوبة ناجحة وإلا سقوط (WL-685)',
+});
+
+/**
  * يَحكُمُ على تشغيلةِ CI المُحرِّكةِ: هل يُحتمَلُ أن يَكونَ سقوطُها ذاتيّاً مرجعيّاً؟
  *
  * **دالّةٌ نقيّةٌ:** تَأخُذُ وظائفَ التشغيلةِ كما تُعيدُها واجهةُ
  * `GET /actions/runs/{id}/jobs` ولا تَلمِسُ شبكةً ولا قرصاً.
  *
- * - كلُّ وظيفةٍ سقطَتْ يجبُ أن تَكونَ `validate` («فحص الجودة الكامل») أو
- *   `gate-report` (التي تَسقُطُ تبعاً لـ`validate` لا أصالةً).
- * - وفي `validate` يجبُ أن تَكونَ كلُّ خطوةٍ ساقطةٍ خطوةَ الاختباراتِ أو خطوةَ
- *   الحاجزِ، وأن تَسقُطَ واحدةٌ على الأقلِّ.
+ * - كلُّ وظيفةٍ سقطَتْ يجبُ أن تَكونَ `validate` (‏`CI_JOB_NAMES.suite`، أو «فحص الجودة الكامل»
+ *   قبلَ `WL-685`) أو `quality-gate` («فحص الجودة الكامل»، تَسقُطُ تبعاً) أو `gate-report`
+ *   (التي تَسقُطُ تبعاً لا أصالةً).
+ * - وفيهما يجبُ أن تَكونَ كلُّ خطوةٍ ساقطةٍ خطوةَ الاختباراتِ أو خطوةَ الحاجزِ (‏وخطوةُ حكمِ
+ *   `quality-gate` مستثناةٌ لأنّها تبعٌ)، وأن تَسقُطَ واحدةٌ على الأقلِّ.
  * - وما سوى ذلكَ ⇒ `eligible: false` بسببٍ مُسمّىً.
  *
  * @param {unknown} jobsPayload
@@ -132,7 +146,7 @@ export function classifyTriggerJobs(jobsPayload) {
     const name = typeof job.name === 'string' ? job.name : '';
     if (job.conclusion === 'success' || job.conclusion === 'skipped') continue;
     if (name.startsWith('تقرير البوابتين')) continue;
-    if (name !== 'فحص الجودة الكامل') {
+    if (name !== CI_JOB_NAMES.suite && name !== CI_JOB_NAMES.requiredGate) {
       foreign.push(`وظيفةٌ: ${name} (${String(job.conclusion)})`);
       continue;
     }
@@ -150,6 +164,8 @@ export function classifyTriggerJobs(jobsPayload) {
       const step = /** @type {{ name?: unknown, conclusion?: unknown }} */ (rawStep);
       if (step.conclusion !== 'failure' && step.conclusion !== 'cancelled') continue;
       const stepName = typeof step.name === 'string' ? step.name : '';
+      // WL-685: سقوطُ خطوةِ الحكمِ تبعٌ لما تحتاجُه الوظيفةُ الجامعةُ، لا سببٌ بذاتِه.
+      if (name === CI_JOB_NAMES.requiredGate && stepName === CI_JOB_NAMES.verdictStep) continue;
       if (
         step.conclusion === 'failure' &&
         (stepName === SELF_STALE_STEPS.tests || stepName.startsWith(SELF_STALE_STEPS.guardPrefix))

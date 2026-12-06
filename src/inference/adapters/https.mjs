@@ -15,7 +15,8 @@
  *      وغيابُه رفضٌ مُسمّىً (`KEY_ABSENT`) لا نداءٌ بلا ترويسةِ تفويضٍ.
  *   2. **لا نقلَ بلا تعميةٍ مُتحقَّقٍ منها.** خياراتُ العميلِ من
  *      `secureClientOptions` في `src/transport/tls.mjs` وحدَها — نفسُ الموضعِ
- *      الذي سُدَّ به `D-12`، فلا مقياسانِ للتعميةِ في الدولةِ. ولا يُذكَرُ
+ *      الذي سُدَّ به `D-12`، فلا مقياسانِ للتعميةِ في الدولةِ (‏ومنذُ `WL-686` تُنادى
+ *      في ناقلِ بوابةِ الخروجِ `src/egress/https-transport.mjs`). ولا يُذكَرُ
  *      `rejectUnauthorized` في هذا الملفِّ أصلاً، فلا سبيلَ إلى إسقاطِه هنا.
  *      وعنوانٌ غيرُ `https:` يُرفَضُ قبلَ النداءِ، وعنوانٌ يحمِلُ اسماً وكلمةَ
  *      مرورٍ في نفسِه يُرفَضُ لأنّ ذلك سرٌّ في عنوانٍ يُكتَبُ في السجلّاتِ.
@@ -32,6 +33,16 @@
  *      `redact`، فيُحجَبُ المفتاحُ لو ردَّدَه المزوّدُ في جسمِ ردِّه، وتُقتَطَعُ
  *      رسالةُ المزوّدِ عندَ حدٍّ معلومٍ.
  *
+ * **وحدٌّ سابعٌ (‏`WL-686`، `WL-673/T1`، G6/`M6.05`): لا خروجَ إلا عبرَ بوابةِ الخروج.**
+ *   كان هذا الملفُّ يستوردُ `node:https` ويفتحُ المِقبسَ بنفسِه، فكان نداءُ المزوِّدِ خروجاً
+ *   لا يُصرَّحُ ولا يُسجَّلُ في سجلِّ الخروج. فصارَ المُوائمُ **لا يملكُ ناقلاً**: يبني جسمَ
+ *   الطلبِ وترويساتِه ثمّ يُسلِّمُهما إلى `EgressGate.send` بجهةٍ مسجَّلةٍ (‏افتراضُها معرِّفُ
+ *   المُوائم)، والبوابةُ تُطابِقُ الجهةَ وتقيسُ وتُفوِّضُ وتُسجِّلُ ثمّ تنقلُ بناقلِها
+ *   (‏`src/egress/https-transport.mjs`). ومُوائمٌ يُبنى بلا بوابةٍ حقيقيّةٍ (‏`instanceof
+ *   EgressGate`) يُرفَضُ عندَ البناءِ **في كلِّ وضعٍ، والإنتاجُ منه**
+ *   (‏`EGRESS_GATE_REQUIRED`) — فلا مسارَ بديلٌ يُفتَحُ إن غابت. ولا ذكرَ لـ`node:https`
+ *   ولا `fetch` في `src/inference` كلِّه، والحاجزُ (‏`I13`) يحرسُ ذلك.
+ *
  * **حدٌّ مُعلَنٌ صريحٌ:** المُوائمُ يفحصُ **شكلَ** ما يعودُ لا **صدقَه**، كما
  * أعلنَ العقدُ. ومطابقةُ الاستهلاكِ بفاتورةِ المزوّدِ ليست في المستودعِ ولا
  * تُدَّعى. ولا مزوّدَ مُعلَناً في `config/` بعدُ: هذا الملفُّ **مُوائمٌ يُنادى بإعلانٍ
@@ -40,10 +51,9 @@
  */
 
 import fs from 'node:fs';
-import { request as httpsRequest } from 'node:https';
 import process from 'node:process';
 
-import { secureClientOptions } from '../../transport/tls.mjs';
+import { EgressError, EgressGate } from '../../egress/egress-gate.mjs';
 
 import {
   ADAPTER_ERRORS,
@@ -54,7 +64,11 @@ import {
   looksLikeSecret,
 } from './contract.mjs';
 
-/** سقفُ جسمِ الردِّ: ما فوقَه استنزافُ ذاكرةٍ لا ردُّ نموذجٍ. */
+/**
+ * سقفُ جسمِ الردِّ: ما فوقَه استنزافُ ذاكرةٍ لا ردُّ نموذجٍ. يُمرَّرُ إلى ناقلِ الخروجِ في الظرف،
+ * والناقلُ لا يرفعُه فوقَ سقفِه الصلب (‏`EGRESS_HTTPS_MAX_RESPONSE_BYTES`). ولا يستوردُ المُوائمُ
+ * الناقلَ أصلاً: لا طريقَ من `src/inference` إلى `node:https` ولو بالواسطة (‏`I13`).
+ */
 export const HTTPS_ADAPTER_MAX_RESPONSE_BYTES = 1_048_576;
 
 /** مُهلةٌ افتراضيّةٌ لنداءِ شبكةٍ؛ تُعلَنُ في الإعلانِ ويُفحَصُ سقفُها في العقدِ. */
@@ -75,6 +89,25 @@ export const REDACTION_MARK = '⟨مفتاحٌ مَحجوبٌ⟩';
 function refuse(code, message, detail = {}) {
   throw new InferenceAdapterError(code, message, detail);
 }
+
+/**
+ * ترويساتٌ لا تُعلَنُ ثابتةً (‏`WL-686`/S-3)، ومثلُها كلُّ `proxy-*`. تُطابِقُ قائمةَ ناقلِ الخروجِ
+ * (‏`EGRESS_HTTPS_FORBIDDEN_HEADERS`) ولا تُستورَدُ منه: الحاجزُ `I13` يمنعُ استيرادَ الناقلِ هنا.
+ */
+/** رمزُ اسمِ الترويسةِ بحسبِ RFC 9110 §5.6.2 — لا مسافةَ ولا `:` ولا سطرَ جديد. */
+const HEADER_TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/u;
+
+const FORBIDDEN_STATIC_HEADERS = Object.freeze([
+  'host',
+  'content-length',
+  'transfer-encoding',
+  'connection',
+  'upgrade',
+  'te',
+  'trailer',
+  'keep-alive',
+  'expect',
+]);
 
 /**
  * حجبُ المفتاحِ من نصٍّ يُخرَجُ. **لا يُستثنى منه نصٌّ**: رسالةُ المزوّدِ قد
@@ -149,7 +182,19 @@ function assertRoute(candidate, field) {
  * @property {{ inputTokens?: ReadonlyArray<string | number>, outputTokens?: ReadonlyArray<string | number>, totalTokens?: ReadonlyArray<string | number>, cost?: ReadonlyArray<string | number> }} [usagePaths]
  * @property {ReadonlyArray<string | number> | null} [modelPath] مسارُ النموذجِ في الردِّ إن أعلنَه المزوّدُ
  * @property {NodeJS.ProcessEnv} [env]
- * @property {typeof httpsRequest} [requestFn]
+ * @property {HttpsAdapterEgress} egress بوابةُ الخروجِ وفاعلُه وجهتُه — **إلزاميٌّ** (‏`WL-686`)
+ */
+
+/**
+ * ربطُ المُوائمِ ببوابةِ الخروج (‏`WL-686`). لا جهةَ ولا فاعلَ افتراضيّاً يُختلَق: الجهةُ
+ * افتراضُها معرِّفُ المُوائمِ ويجبُ أن تكونَ **مسجَّلةً في البوابة**، والفاعلُ يُسمّيه مَن
+ * يُركِّب (‏م1/م7 للمالك).
+ * @typedef {object} HttpsAdapterEgress
+ * @property {EgressGate} gate بوابةُ خروجٍ حقيقيّة
+ * @property {import('../../policy/model.mjs').PolicyActor} actor الفاعلُ الذي يُفوَّضُ خروجُه
+ * @property {string} [destination] معرِّفُ الجهةِ المسجَّلة؛ الافتراضُ معرِّفُ المُوائم
+ * @property {string} [classification] تصنيفُ ما يخرج؛ الافتراضُ `internal` (‏والبوابةُ ترفعُه بمُصنِّفِها)
+ * @property {string} [resourceId] معرِّفُ المورد المُخرَج للمُصنِّف؛ الافتراضُ الجهة
  */
 
 /**
@@ -205,6 +250,7 @@ export function createHttpsAdapter(options) {
       { field: 'endpoint' },
     );
   }
+  const egress = assertEgressBinding(options.egress, declaration.id);
   const caFileEnv = options.caFileEnv ?? null;
   if (caFileEnv !== null && !isEnvName(caFileEnv)) {
     refuse(
@@ -226,6 +272,16 @@ export function createHttpsAdapter(options) {
       refuse(
         ADAPTER_ERRORS.SECRET_INLINE,
         `الترويسةُ الثابتةُ «${key}» تحمِلُ قيمةً تُشبِهُ مفتاحاً؛ والمفاتيحُ من البيئةِ وحدَها.`,
+        { header: key },
+      );
+    }
+    // `WL-686`/S-3: ما يُغيِّرُ المضيفَ أو هويّةَ TLS أو تأطيرَ الطلبِ لا يُعلَنُ ثابتاً. وناقلُ الخروجِ
+    // يرفضُه كذلك (‏`EGRESS_HTTPS_HEADER_FORBIDDEN`) — وهذا رفضٌ مبكّرٌ عندَ الإعلانِ لا بديلٌ عنه.
+    const lowered = key.toLowerCase();
+    if (FORBIDDEN_STATIC_HEADERS.includes(lowered) || lowered.startsWith('proxy-')) {
+      refuse(
+        ADAPTER_ERRORS.DECLARATION_INVALID,
+        `الترويسةُ الثابتةُ «${key}» محظورة: المضيفُ وهويّةُ TLS وتأطيرُ الطلبِ من الجهةِ المسجَّلةِ في بوابةِ الخروجِ وحدَها.`,
         { header: key },
       );
     }
@@ -264,9 +320,28 @@ export function createHttpsAdapter(options) {
     usagePaths[key] = assertRoute(route, `usagePaths.${key}`);
   }
   const env = options.env ?? process.env;
-  const requestFn = options.requestFn ?? httpsRequest;
-  const authHeader = (options.authHeader ?? 'authorization').toLowerCase();
+  // R-7 (‏`WL-686`، إعادةُ المراجعةِ الأمنيّة): اسمُ ترويسةِ التفويضِ ومخطَّطُه يُفحَصانِ عندَ الإعلانِ كالترويساتِ
+  // الثابتة — فـ`authHeader: 'host'` كان يُحوِّلُ المفتاحَ إلى ترويسةِ مضيفٍ لا يرفضُها إلا الناقل.
+  const authHeader = String(options.authHeader ?? 'authorization').toLowerCase();
+  if (
+    !HEADER_TOKEN.test(authHeader) ||
+    FORBIDDEN_STATIC_HEADERS.includes(authHeader) ||
+    authHeader.startsWith('proxy-')
+  ) {
+    refuse(
+      ADAPTER_ERRORS.DECLARATION_INVALID,
+      `ترويسةُ التفويضِ «${authHeader}» ليست اسمَ ترويسةٍ صالحاً أو هي محظورة: المضيفُ وهويّةُ TLS وتأطيرُ الطلبِ من الجهةِ المسجَّلة.`,
+      { header: authHeader },
+    );
+  }
   const authScheme = options.authScheme ?? 'Bearer';
+  if (typeof authScheme !== 'string' || !(authScheme === '' || HEADER_TOKEN.test(authScheme))) {
+    refuse(
+      ADAPTER_ERRORS.DECLARATION_INVALID,
+      'مخطَّطُ التفويضِ ليس رمزاً صالحاً (‏`token` بحسبِ RFC 9110)؛ ولا تُحقَنُ به ترويسةٌ أو سطر.',
+      { field: 'authScheme' },
+    );
+  }
   const apiKeyEnv = declaration.apiKeyEnv;
 
   return {
@@ -288,6 +363,13 @@ export function createHttpsAdapter(options) {
         );
       }
       const secret = key.trim();
+      if (!/^[\x21-\x7e]+$/u.test(secret)) {
+        refuse(
+          ADAPTER_ERRORS.KEY_INVALID,
+          `قيمةُ متغيّرِ البيئةِ «${apiKeyEnv}» فيها محرفٌ خارجَ ASCII المرئيّ؛ ولا يُرسَلُ مفتاحٌ يكسرُ الترويسة — والاسمُ وحدَه يُذكَرُ هنا، لا قيمتُه.`,
+          { apiKeyEnv, adapterId: declaration.id },
+        );
+      }
       /** @type {Record<string, unknown>} */
       const payload = {
         ...requestExtras,
@@ -296,129 +378,218 @@ export function createHttpsAdapter(options) {
         ...(fields.purpose === null ? {} : { [fields.purpose]: purpose }),
       };
       const body = Buffer.from(JSON.stringify(payload), 'utf8');
-      // خياراتُ التعميةِ من موضعِ التعميةِ الواحدِ في الدولةِ؛ ولو أُعيدَ بناؤها
-      // هنا لصارَ للتحقُّقِ من الشهادةِ موضعانِ يفترقانِ.
-      const tls = secureClientOptions({
-        ...(caFileEnv === null ? {} : { caFile: readCaPath(env, caFileEnv) }),
-        env,
-      });
-      return new Promise((resolve, reject) => {
-        const call = requestFn(
-          {
-            ...tls,
-            method: 'POST',
-            hostname: endpoint.hostname,
-            ...(endpoint.port === '' ? {} : { port: Number(endpoint.port) }),
-            path: `${endpoint.pathname}${endpoint.search}`,
-            headers: {
-              ...headers,
-              accept: 'application/json',
-              'content-type': 'application/json',
-              'content-length': String(body.byteLength),
-              [authHeader]: `${authScheme} ${secret}`,
-            },
-            signal,
+      // `WL-686`: المُوائمُ لا يملكُ ناقلاً. الجسمُ والترويساتُ يُسلَّمانِ إلى بوابةِ الخروجِ
+      // بجهةٍ مسجَّلة، والبوابةُ تُفوِّضُ وتُسجِّلُ ثمّ تنقلُ بناقلِها — والعنوانُ الذي يُنقَلُ
+      // إليه هو المسجَّلُ للجهةِ، ويُطابَقُ بعنوانِ الإعلانِ قبلَ فتحِ مِقبس.
+      // والتعميةُ في الناقلِ من موضعِها الواحدِ (‏`secureClientOptions`)؛ ومن هنا **مسارُ**
+      // جهةِ الإصدارِ وحدَه.
+      const caFile = caFileEnv === null ? undefined : readCaPath(env, caFileEnv);
+      return sendThroughGate(egress, {
+        adapterId: declaration.id,
+        provider: declaration.provider,
+        purpose,
+        modelId: model.id,
+        body,
+        secret,
+        envelope: {
+          headers: {
+            ...headers,
+            accept: 'application/json',
+            'content-type': 'application/json',
+            [authHeader]: `${authScheme} ${secret}`,
           },
-          (response) => {
-            /** @type {Buffer[]} */
-            const chunks = [];
-            let size = 0;
-            response.on('data', (/** @type {Buffer} */ chunk) => {
-              size += chunk.byteLength;
-              if (size > HTTPS_ADAPTER_MAX_RESPONSE_BYTES) {
-                response.destroy();
-                call.destroy();
-                reject(
-                  new InferenceAdapterError(
-                    ADAPTER_ERRORS.RESPONSE_TOO_LARGE,
-                    `ردُّ المزوّدِ تجاوزَ ${HTTPS_ADAPTER_MAX_RESPONSE_BYTES} بايتاً فقُطِعَ النداءُ؛ وردٌّ بلا سقفٍ استنزافُ ذاكرةٍ لا بطءٌ.`,
-                    { adapterId: declaration.id, limit: HTTPS_ADAPTER_MAX_RESPONSE_BYTES },
-                  ),
-                );
-                return;
-              }
-              chunks.push(chunk);
-            });
-            response.on('end', () => {
-              const text = Buffer.concat(chunks).toString('utf8');
-              const status = response.statusCode ?? 0;
-              if (status < 200 || status >= 300) {
-                reject(
-                  new InferenceAdapterError(
-                    ADAPTER_ERRORS.PROVIDER_REFUSED,
-                    `المزوّدُ «${declaration.provider}» ردَّ بالحالةِ ${status}: ${redact(text.slice(0, HTTPS_ADAPTER_MAX_REFUSAL_EXCERPT), secret)}`,
-                    { adapterId: declaration.id, status },
-                  ),
-                );
-                return;
-              }
-              /** @type {unknown} */
-              let parsed;
-              try {
-                parsed = JSON.parse(text);
-              } catch (error) {
-                reject(
-                  new InferenceAdapterError(
-                    ADAPTER_ERRORS.RESPONSE_UNREADABLE,
-                    `ردُّ المزوّدِ ليس JSON صالحاً: ${redact(/** @type {Error} */ (error).message, secret)}`,
-                    { adapterId: declaration.id },
-                  ),
-                );
-                return;
-              }
-              const output = pluck(parsed, outputPath);
-              if (typeof output !== 'string') {
-                reject(
-                  new InferenceAdapterError(
-                    ADAPTER_ERRORS.RESPONSE_UNREADABLE,
-                    `مُخرَجُ المزوّدِ ليس نصّاً على المسارِ المُعلَنِ «${outputPath.join('.')}»؛ ولا يُخمَّنُ موضعُ المُخرَجِ في حقلٍ آخرَ يُشبِهُه.`,
-                    { adapterId: declaration.id, outputPath: outputPath.join('.') },
-                  ),
-                );
-                return;
-              }
-              /** @type {Record<string, unknown>} */
-              const usage = {};
-              for (const [name, route] of Object.entries(usagePaths)) {
-                const value = pluck(parsed, route);
-                if (value !== undefined) usage[name] = value;
-              }
-              const reported = modelPath === null ? undefined : pluck(parsed, modelPath);
-              resolve({
-                output,
-                usage,
-                // نموذجُ المزوّدِ كما أعلنَه هو **لا** كما وجَّهَ السجلُّ: العقدُ
-                // يُقابِلُ الاثنينِ ويَرفعُ `MODEL_MISMATCH` إن افترقا، ومُوائمٌ
-                // يُعيدُ ما وُجِّهَ إليه دائماً يُخفي تبديلَ المزوّدِ للنموذجِ.
-                ...(typeof reported === 'string' ? { modelId: reported } : {}),
-              });
-            });
-            response.on('error', (/** @type {Error} */ error) => {
-              reject(transportFailure(error, declaration.id, secret));
-            });
-          },
-        );
-        call.on('error', (/** @type {Error} */ error) => {
-          reject(transportFailure(error, declaration.id, secret));
-        });
-        call.end(body);
+          expectedUri: endpoint.href,
+          ...(caFile === undefined ? {} : { caFile }),
+          signal,
+          maxResponseBytes: HTTPS_ADAPTER_MAX_RESPONSE_BYTES,
+        },
+      }).then((response) => {
+        if (response.overflow) {
+          throw new InferenceAdapterError(
+            ADAPTER_ERRORS.RESPONSE_TOO_LARGE,
+            `ردُّ المزوّدِ تجاوزَ ${HTTPS_ADAPTER_MAX_RESPONSE_BYTES} بايتاً فقُطِعَ النداءُ؛ وردٌّ بلا سقفٍ استنزافُ ذاكرةٍ لا بطءٌ.`,
+            { adapterId: declaration.id, limit: HTTPS_ADAPTER_MAX_RESPONSE_BYTES },
+          );
+        }
+        const { status, text } = response;
+        if (status < 200 || status >= 300) {
+          throw new InferenceAdapterError(
+            ADAPTER_ERRORS.PROVIDER_REFUSED,
+            `المزوّدُ «${declaration.provider}» ردَّ بالحالةِ ${status}: ${redact(text.slice(0, HTTPS_ADAPTER_MAX_REFUSAL_EXCERPT), secret)}`,
+            { adapterId: declaration.id, status },
+          );
+        }
+        /** @type {unknown} */
+        let parsed;
+        try {
+          parsed = JSON.parse(text);
+        } catch (error) {
+          throw new InferenceAdapterError(
+            ADAPTER_ERRORS.RESPONSE_UNREADABLE,
+            `ردُّ المزوّدِ ليس JSON صالحاً: ${redact(/** @type {Error} */ (error).message, secret)}`,
+            { adapterId: declaration.id },
+          );
+        }
+        const output = pluck(parsed, outputPath);
+        if (typeof output !== 'string') {
+          throw new InferenceAdapterError(
+            ADAPTER_ERRORS.RESPONSE_UNREADABLE,
+            `مُخرَجُ المزوّدِ ليس نصّاً على المسارِ المُعلَنِ «${outputPath.join('.')}»؛ ولا يُخمَّنُ موضعُ المُخرَجِ في حقلٍ آخرَ يُشبِهُه.`,
+            { adapterId: declaration.id, outputPath: outputPath.join('.') },
+          );
+        }
+        /** @type {Record<string, unknown>} */
+        const usage = {};
+        for (const [name, route] of Object.entries(usagePaths)) {
+          const value = pluck(parsed, route);
+          if (value !== undefined) usage[name] = value;
+        }
+        const reported = modelPath === null ? undefined : pluck(parsed, modelPath);
+        return {
+          output,
+          usage,
+          // نموذجُ المزوّدِ كما أعلنَه هو **لا** كما وجَّهَ السجلُّ: العقدُ
+          // يُقابِلُ الاثنينِ ويَرفعُ `MODEL_MISMATCH` إن افترقا، ومُوائمٌ
+          // يُعيدُ ما وُجِّهَ إليه دائماً يُخفي تبديلَ المزوّدِ للنموذجِ.
+          ...(typeof reported === 'string' ? { modelId: reported } : {}),
+        };
       });
     },
   };
 }
 
 /**
- * @param {Error} error
+ * يفحصُ ربطَ المُوائمِ ببوابةِ الخروجِ عندَ البناء (‏`WL-686`). **الفشلُ مغلقٌ في كلِّ وضع**:
+ * مُوائمٌ بلا بوابةٍ حقيقيّةٍ لا يُبنى — لا في الإنتاجِ ولا خارجَه — فلا يبقى مسارٌ ينادي
+ * الشبكةَ إن غابت البوابة. وبوابةٌ «تُشبِهُ» البوابةَ (‏كائنٌ بـ`send`) تُرفَضُ كذلك: كائنٌ
+ * مُحاكٍ ينقلُ بلا تفويضٍ ولا سجلٍّ هو الثغرةُ نفسُها بثوبٍ آخر.
+ *
+ * @param {unknown} candidate
  * @param {string} adapterId
- * @param {string} secret
- * @returns {InferenceAdapterError}
+ * @returns {{ gate: EgressGate, actor: import('../../policy/model.mjs').PolicyActor, destination: string, classification: string, resourceId: string | undefined }}
  */
-function transportFailure(error, adapterId, secret) {
-  return new InferenceAdapterError(
-    ADAPTER_ERRORS.TRANSPORT_FAILED,
-    `نداءُ المزوّدِ فشلَ في النقلِ: ${redact(error.message, secret)}`,
-    { adapterId, cause: redact(error.name, secret) },
+function assertEgressBinding(candidate, adapterId) {
+  const binding = /** @type {Partial<HttpsAdapterEgress> | null | undefined} */ (candidate);
+  // S-1 (‏`WL-686`): `instanceof` وحدَه يَعبُرُه `Object.create(EgressGate.prototype)` بـ`send` مُلصَق،
+  // وصنفٌ فرعيٌّ يُعيدُ تعريفَ `send`. فالمقبولُ نسخةٌ حقيقيّةٌ (‏العلامةُ الخاصّة) من الصنفِ نفسِه بلا `send` خاصّ.
+  const gate = binding?.gate;
+  if (
+    binding === null ||
+    binding === undefined ||
+    !EgressGate.isGenuine(gate) ||
+    Object.getPrototypeOf(gate) !== EgressGate.prototype ||
+    Object.hasOwn(gate, 'send')
+  ) {
+    refuse(
+      ADAPTER_ERRORS.EGRESS_GATE_REQUIRED,
+      `مُوائمُ الشبكةِ «${adapterId}» يُبنى بلا بوابةِ خروجٍ حقيقيّة؛ ونداءُ مزوّدٍ لا يمرُّ بـ\`EgressGate\` خروجٌ بلا تصريحٍ ولا سجلّ (‏G6، \`M6.05\`).`,
+      { adapterId },
+    );
+  }
+  const actor = /** @type {{ id?: unknown } | undefined} */ (binding.actor);
+  if (actor === undefined || actor === null || typeof actor.id !== 'string' || actor.id === '') {
+    refuse(
+      ADAPTER_ERRORS.DECLARATION_INVALID,
+      `مُوائمُ الشبكةِ «${adapterId}» بلا فاعلِ خروجٍ مُسمّى؛ والخروجُ يُفوَّضُ لفاعلٍ لا لمجهول.`,
+      { adapterId, field: 'egress.actor' },
+    );
+  }
+  const destination = binding.destination ?? adapterId;
+  if (typeof destination !== 'string' || destination === '') {
+    refuse(
+      ADAPTER_ERRORS.DECLARATION_INVALID,
+      `جهةُ خروجِ المُوائمِ «${adapterId}» ليست معرِّفاً نصّيّاً.`,
+      { adapterId, field: 'egress.destination' },
+    );
+  }
+  return {
+    gate: /** @type {EgressGate} */ (binding.gate),
+    actor: /** @type {import('../../policy/model.mjs').PolicyActor} */ (binding.actor),
+    destination,
+    classification: binding.classification ?? 'internal',
+    resourceId: binding.resourceId,
+  };
+}
+
+/**
+ * النداءُ الوحيدُ إلى الخارج: `EgressGate.send`. ورفضُ البوابةِ يُعادُ رفضاً مُسمّىً للمُوائمِ
+ * **بالرمزِ الأصليِّ في التفصيل**، والمفتاحُ محجوبٌ من كلِّ نصّ.
+ *
+ * @param {ReturnType<typeof assertEgressBinding>} egress
+ * @param {{ adapterId: string, provider: string, purpose: string, modelId: string, body: Buffer, secret: string, envelope: { headers: Record<string, string>, expectedUri: string, caFile?: string, signal: AbortSignal, maxResponseBytes: number } }} call
+ * @returns {Promise<{ status: number, text: string, overflow: boolean }>}
+ */
+async function sendThroughGate(egress, call) {
+  // L2 (‏`WL-686`): عنوانٌ مسجَّلٌ يخالفُ عنوانَ الإعلانِ يُرفَضُ **قبلَ** `send` — أي قبلَ التفويضِ وخصمِ
+  // الحصّةِ واستهلاكِ التذكرة. والناقلُ يُعيدُ الفحصَ نفسَه دفاعاً ثانياً. والجهةُ غيرُ المسجَّلةِ تُترَكُ
+  // للبوابةِ (‏`EGRESS_DESTINATION_UNKNOWN` بسجلِّه).
+  const registeredUri = egress.gate.destinationUri(egress.destination);
+  if (registeredUri !== undefined && registeredUri !== call.envelope.expectedUri) {
+    throw new InferenceAdapterError(
+      ADAPTER_ERRORS.EGRESS_DESTINATION_MISMATCH,
+      `الجهةُ المسجَّلةُ «${egress.destination}» عنوانُها غيرُ عنوانِ المزوّدِ «${call.provider}» المُعلَن؛ لا يُفوَّضُ خروجٌ إلى جهةٍ ثمّ يُنقَلُ إلى غيرِها.`,
+      { adapterId: call.adapterId, destination: egress.destination },
+    );
+  }
+  // S-5 (‏`WL-686`): وجذرُ الثقةِ كذلك — مسارُ جهةِ الإصدارِ في الإعلانِ يطابقُ المربوطَ بالجهةِ المسجَّلةِ
+  // قبلَ التفويض؛ فإعدادٌ متنافرٌ لا يَخصِمُ حصّةً لخروجٍ سيرفضُه الناقل (‏`EGRESS_HTTPS_TRUST_MISMATCH`).
+  if (
+    registeredUri !== undefined &&
+    call.envelope.caFile !== undefined &&
+    egress.gate.destinationCaFile(egress.destination) !== call.envelope.caFile
+  ) {
+    throw new InferenceAdapterError(
+      ADAPTER_ERRORS.EGRESS_DESTINATION_MISMATCH,
+      `جهةُ الإصدارِ في إعلانِ المزوّدِ «${call.provider}» ليست المربوطةَ بالجهةِ المسجَّلةِ «${egress.destination}»؛ ولا يختارُ الإعلانُ مَن يُصدَّق.`,
+      { adapterId: call.adapterId, destination: egress.destination, field: 'caFile' },
+    );
+  }
+  /** @type {{ result: unknown }} */
+  let sent;
+  try {
+    sent = await egress.gate.send({
+      actor: egress.actor,
+      destination: egress.destination,
+      payload: call.body,
+      classification: egress.classification,
+      ...(egress.resourceId === undefined ? {} : { resourceId: egress.resourceId }),
+      context: { channel: 'inference', adapterId: call.adapterId, purpose: call.purpose },
+      envelope: call.envelope,
+    });
+  } catch (error) {
+    if (error instanceof EgressError) {
+      const transport = error.code === 'EGRESS_TRANSPORT_FAILED';
+      throw new InferenceAdapterError(
+        transport ? ADAPTER_ERRORS.TRANSPORT_FAILED : ADAPTER_ERRORS.EGRESS_REFUSED,
+        transport
+          ? `نداءُ المزوّدِ فشلَ في النقلِ: ${redact(error.message, call.secret)}`
+          : `بوابةُ الخروجِ رفضت نداءَ المزوّدِ «${call.provider}» برمزِ ${error.code}: ${redact(error.message, call.secret)}`,
+        { adapterId: call.adapterId, egressCode: error.code, destination: egress.destination },
+      );
+    }
+    const failure = /** @type {Error} */ (error);
+    throw new InferenceAdapterError(
+      ADAPTER_ERRORS.TRANSPORT_FAILED,
+      `نداءُ المزوّدِ فشلَ في النقلِ: ${redact(String(failure?.message ?? failure), call.secret)}`,
+      { adapterId: call.adapterId, cause: redact(String(failure?.name ?? 'Error'), call.secret) },
+    );
+  }
+  const result = /** @type {{ status?: unknown, text?: unknown, overflow?: unknown } | null} */ (
+    sent.result
   );
+  if (
+    result === null ||
+    typeof result !== 'object' ||
+    typeof result.status !== 'number' ||
+    typeof result.text !== 'string'
+  ) {
+    throw new InferenceAdapterError(
+      ADAPTER_ERRORS.TRANSPORT_FAILED,
+      'ناقلُ بوابةِ الخروجِ أعادَ ما ليس ردَّ `https` (‏حالةً ونصّاً)؛ والبوابةُ تُركَّبُ بـ`createHttpsEgressTransport`.',
+      { adapterId: call.adapterId, destination: egress.destination },
+    );
+  }
+  return { status: result.status, text: result.text, overflow: result.overflow === true };
 }
 
 /**

@@ -35,6 +35,9 @@
  */
 import { resolve } from 'node:path';
 import { createProductionSystem } from '../src/production/entrypoint.mjs';
+import { openProductionDoor } from '../src/door/production-door.mjs';
+import { loadKingAuthPolicy } from '../src/authn/index.mjs';
+import { createCredentialDirFactorSecrets } from '../src/authn/factor-secrets-credential-dir.mjs';
 
 async function main() {
   const env = process.env;
@@ -47,6 +50,28 @@ async function main() {
   }
 
   const root = env.XUUX_STATE_ROOT ?? resolve(process.cwd(), '.state');
+
+  // LIVE-80 (WL-673): أسرارُ العاملِ الثاني من دليلِ اعتمادٍ (‏systemd `LoadCredential=`) بإعلانٍ صريح.
+  // بلا إعلانٍ يبقى المزوِّدُ `null` فتُرَدُّ كلُّ مصادقةٍ بـAUTHN_SECRET_MISSING كما كان؛ وإعلانٌ مجهولٌ
+  // أو دليلٌ غائبٌ خروجٌ مغلقٌ قبلَ النظام. لا مادّةَ تُقرأُ هنا: القراءةُ عندَ كلِّ مصادقة.
+  /** @type {ReturnType<typeof createCredentialDirFactorSecrets> | null} */
+  let factorSecrets = null;
+  const factorSource = env.XUUX_FACTOR_SECRETS ?? '';
+  if (factorSource === 'credential-dir') {
+    try {
+      factorSecrets = createCredentialDirFactorSecrets({
+        dir: env.CREDENTIALS_DIRECTORY,
+        allowedNames: loadKingAuthPolicy({ dir: 'config' }).devices.map((d) => d.factorRef),
+      });
+    } catch (error) {
+      console.error(`ERROR: ${error instanceof Error ? error.message : String(error)}`);
+      process.exit(1);
+    }
+  } else if (factorSource !== '') {
+    console.error(`ERROR: XUUX_FACTOR_SECRETS="${factorSource}" is not supported.`);
+    console.error('  Supported: credential-dir');
+    process.exit(1);
+  }
 
   // مقبسُ الحداثةِ — في الإنتاجِ الحقيقيِّ يلزمُ backend دائمٌ موثوقٌ (لا ذاكرةٌ).
   // هذا المُشغِّلُ لا يَختلِقُ مقبسَ ذاكرةٍ ولا يقبلُ backend غيرَ مدعومٍ.
@@ -87,6 +112,7 @@ async function main() {
       root,
       freshnessSocket,
       clock,
+      factorSecrets,
     });
 
     console.log('Production system initialized successfully.');
@@ -94,14 +120,28 @@ async function main() {
     console.log('  King identity:', system.crown.king?.id ?? 'N/A');
     console.log('  Audit log:', system.auditLog?.constructor?.name ?? 'N/A');
 
+    // LIVE-79 (WL-668): البابُ مغلقٌ ما لم يُعلَنْ XUUX_PRODUCTION_DOOR=mutual-tls؛ وفشلُ تركيبِه
+    // يُغلِقُ النظامَ ولا يتركُه قائماً بلا باب يُظَنُّ مفتوحاً.
+    /** @type {Awaited<ReturnType<typeof openProductionDoor>>} */
+    let door = null;
+    try {
+      door = await openProductionDoor({ system, env });
+    } catch (doorError) {
+      await system.close();
+      throw doorError;
+    }
+    console.log('  Door:', door === null ? 'closed (XUUX_PRODUCTION_DOOR unset)' : door.origin);
+
     // الانتظار حتى إشارة الإيقاف
     process.on('SIGTERM', async () => {
       console.log('SIGTERM received, shutting down...');
+      await door?.close();
       await system.close();
       process.exit(0);
     });
     process.on('SIGINT', async () => {
       console.log('SIGINT received, shutting down...');
+      await door?.close();
       await system.close();
       process.exit(0);
     });

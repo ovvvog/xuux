@@ -38,8 +38,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # WL-685: هذه الوظيفةُ هي الحزمةُ والحواجزُ كما كانت، **سوى** خطوةِ محاكي TPM التي صارت وظيفةً
+  # متوازيةً (‏`tpm-sim`). واسمُها لم يَعُدْ اسمَ الفحصِ المطلوب: «فحص الجودة الكامل» صارَ اسمَ وظيفةِ
+  # الحكمِ `quality-gate` التي تحتاجُ هذه و`tpm-sim` وتسقطُ إن لم تنجحا كلتاهما — فلا يَخرجُ شيءٌ من البوابة.
   validate:
-    name: فحص الجودة الكامل
+    name: فحص الجودة — الحزمة والحواجز
     runs-on: ubuntu-latest
     # 45 لا 30: القياسُ المقيسُ — المحاولةُ الثانيةُ من تشغيلةِ الطلبِ الآليِّ
     # `41963685486` أُلغيتْ عندَ حدِّ الثلاثينَ دقيقةً وهي تُنفِّذُ الحزمةَ نفسَها التي تُنجَزُ
@@ -329,12 +332,9 @@ jobs:
       - name: قياس LIVE-39 — القطع عند كل مرحلة وأخطاء الكتابة (WL-498)
         run: bash scripts/live-39-stage-cuts.sh
 
-      # WL-374: اختباراتُ محاكي TPM (‏`tests/sim/`) كانت تُتخطّى كلُّها هنا، فدليلُ ADR 0006/0007
-      # المحاكى كانَ محلّيّاً لا يُعادُ قياسُه. تُشغَّلُ الآنَ على `swtpm` مؤقّتٍ على loopback،
-      # وتسقطُ الخطوةُ إن تُخطِّيَ اختبارٌ لغيابِ المحاكي. **محاكٍ لا عتاد** (‏ADR 0007 §9).
-      - name: اختبارات محاكي TPM على swtpm (WL-374) — دليل محاكاة لا عتاد
-        id: tpmsim
-        run: bash scripts/tpm-sim-ci.sh
+      # WL-685 (‏قرارُ المالكِ م10 = أ · `WL-679` الخيارُ أ): خطوةُ محاكي TPM (‏`scripts/tpm-sim-ci.sh`) ورفعُ
+      # أثرِها انتقلتا **كما هما** إلى الوظيفةِ المتوازيةِ `tpm-sim` أدناه، والفحصُ المطلوبُ «فحص الجودة الكامل»
+      # (‏`quality-gate`) يسقطُ ما لم تنجحْ هي وهذه الوظيفةُ معاً. لا اختبارٌ حُذِفَ ولا تخطٍّ ولا مهلةٌ رُفِعَت.
 
       # WL-405/LIVE-23: اختباراتُ التوكنِ الحقيقيِّ (`XUUX_HSM_TEST`) كانت تُتخطّى كلُّها في
       # CI (لا softhsm2 على العدّاء)، فالإقلاعُ الإنتاجيُّ على PKCS#11 حقيقيٍّ لم يُعَدْ قياسُه
@@ -466,19 +466,7 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
-      # WL-434→WL-461: كانَ السكربتُ يرفعُ رؤوسَ الإخفاقِ العليا وحدها، ثمّ صارَ يرفعُ الـTAP
-      # كامِلًا عندَ الفشلِ — لكنَّ الفخَّ كانَ يحذفُ الملفَّ قبلَ الخطوةِ فلا يُرفَعُ شيءٌ قطّ.
-      # الآنَ (WL-461): الملفُّ يُكتبُ في `RUNNER_TEMP/xuux-sim-tap` فيبقى بعدَ الفخّ،
-      # ويُرفَعُ **دائمًا** (نجاحًا وفشلًا) — فأثرُ المحاكاةِ قابلٌ للتحققِ في كلِّ تشغيلةٍ،
-      # وخطوةُ الرفعِ تُسقِطُ إن غابَ الملفُّ (لا عودةَ للفجوةِ صامتةً).
-      - name: رفع TAP للمحاكي أثرًا دائمًا (WL-434/WL-461)
-        if: always() && steps.tpmsim.outcome != 'skipped'
-        uses: actions/upload-artifact@v4
-        with:
-          name: tpm-sim-tap
-          path: ${{ runner.temp }}/xuux-sim-tap/sim.tap
-          retention-days: 14
-          if-no-files-found: error
+      # WL-685: رفعُ TAP المحاكي (‏`WL-434`/`WL-461`) انتقلَ معَ خطوتِه إلى الوظيفةِ `tpm-sim`.
 
       - name: التحقق من البذرة (المخططات + تماسك العدّادات)
         run: npm run validate:seed
@@ -636,18 +624,154 @@ jobs:
       - name: حاجز عدّادات الوثائق (WL-196) — لا رقم يُكتَب يدوّاً ينحرف عن مصدره
         run: npm run guard:doc-counts
 
+  # WL-685 (‏قرارُ المالكِ م10 = أ في `WL-681`، الخيارُ أ من `docs/decisions/WL-679-ci-job-duration-margin.md`):
+  # خطوةُ محاكي TPM نُقِلَت من `validate` إلى هذه الوظيفةِ لتجريَ **متوازيةً** معها، فتخرجَ 4.5–6.1 د من أطولِ
+  # وظيفةٍ تحتَ سقفِ 60 د. **السكربتُ نفسُه بلا تعديلٍ** (‏محميٌّ ببصمتِه في `tests/sim/tpm-ceremony-guard.test.mjs`)،
+  # والخطوةُ ورفعُ أثرِها منقولتانِ حرفيّاً، وشروطُها كما كانت: استنساخٌ كاملٌ (‏الحارسُ يقرأُ كوميتَ التجميد)،
+  # وتثبيتٌ من القفل، وشرطُ pidfd البيئيُّ (‏`LIVE-47`) مقيساً قبلَها، والبناءُ (‏الاختباراتُ تستوردُ `src/**/*.mjs`).
+  # والسقفُ 60 كسقفِ `validate` لا أعلى. ولا `if:` على الوظيفةِ ولا على خطوتِها: تخطٍّ = سقوطٌ في `quality-gate`.
+  tpm-sim:
+    name: اختبارات محاكي TPM على swtpm (WL-374 · WL-685) — وظيفة متوازية
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: جلب المستودع
+        uses: actions/checkout@v4
+        with:
+          # تاريخٌ كاملٌ كما في `validate`: `tpm-ceremony-guard` يقرأُ كوميتَ التجميدِ المعلَنَ.
+          fetch-depth: 0
+
+      - name: تهيئة Node.js من .nvmrc
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: تثبيت التبعيات من القفل
+        run: npm ci
+
+      # LIVE-47 (مُكتشَفٌ ومعالَجٌ عبرَ جولاتِ المراجعةِ 4 و5 لـWL-416 — WL-417): إشاراتُ
+      # إيقافِ المحاكي في `tests/helpers/ceremony-swtpm.mjs` تمرُّ بقناةِ python3
+      # (os.pidfd_open أو استدعاءِ النظامِ الخامِّ عبرَ ctypes) ولا رجوعَ إلى
+      # `process.kill` بالرقمِ أبدًا. **تثبيتُ python3 شرطًا بيئيّاً مُعلَنًا في CI** هو
+      # خيارُ إغلاقِ الدَّينِ الثاني (الأولُ — قناةٌ أصيلةٌ في Node نفسِها — غيرُ متاحةٍ
+      # بعد). بيئةٌ بلا python3 أو بلا pidfd لا تستطيعُ إيقافَ المحاكياتِ فتفشلُ
+      # الاختباراتُ فشلًا صادقًا (مقبولٌ ومُعلَنٌ لا نافذةَ أمانٍ) — وهنا يُقاسُ الشرطُ
+      # مقدّمًا ويُسمّى غيابُه باسمِه فلا يسقطُ فحصٌ لسببٍ غيرِ سببِه المكتوبِ (سابقةُ
+      # قياسِ `pkcs11js` في التشغيلةِ `35336883199`).
+      - name: التحقّق من قناة pidfd عبر python3 (شرطٌ بيئيّ مُعلَن — إغلاق LIVE-47)
+        run: |
+          if ! command -v python3 >/dev/null 2>&1; then
+            echo "::error::python3 غائبةٌ من بيئةِ CI — وهي قناةُ إشاراتِ إيقافِ المحاكي (pidfd) في tests/helpers/ceremony-swtpm.mjs، وغيابُها يعطّلُ إيقافَ المحاكياتِ (فشلٌ صادقٌ مُعلَنٌ لا نافذةَ أمانٍ). أُعلِنَتْ شرطًا بيئيّاً بموجبِ إغلاقِ LIVE-47." >&2
+            exit 1
+          fi
+          out=$(python3 - << 'PYEOF'
+          import os, signal, sys
+          SYSCALLS = {'x86_64': (434, 424), 'aarch64': (434, 424), 'arm64': (434, 424)}
+          def raw_syscall(num, *a):
+              import ctypes
+              libc = ctypes.CDLL(None, use_errno=True)
+              rc = libc.syscall(num, *a)
+              if rc == -1:
+                  e = ctypes.get_errno()
+                  if e == 3: raise ProcessLookupError()
+                  raise OSError(e, os.strerror(e))
+              return rc
+          def do_pidfd_open(pid):
+              if hasattr(os, 'pidfd_open'): return os.pidfd_open(pid)
+              import platform
+              nums = SYSCALLS.get(platform.machine())
+              if nums is None: raise AttributeError('pidfd_open')
+              return raw_syscall(nums[0], pid, 0)
+          def do_pidfd_send(fd, sig):
+              if hasattr(signal, 'pidfd_send_signal'): return signal.pidfd_send_signal(fd, sig)
+              import platform
+              nums = SYSCALLS.get(platform.machine())
+              if nums is None: raise AttributeError('pidfd_send_signal')
+              return raw_syscall(nums[1], fd, sig, 0, 0)
+          try:
+              fd = do_pidfd_open(os.getpid())
+          except (AttributeError, OSError) as exc:
+              print('unsupported: %s' % exc)
+              sys.exit(0)
+          try:
+              do_pidfd_send(fd, 0)
+              print('ok')
+          finally:
+              try: os.close(fd)
+              except OSError: pass
+          PYEOF
+          )
+          if [ "$out" != "ok" ]; then
+            echo "::error::قناةُ pidfd غيرُ متاحةٍ في بيئةِ CI ($out) — إشاراتُ إيقافِ المحاكي تعتمدُها ولا رجوعَ إلى process.kill بالرقمِ. الشرطُ البيئيُّ المُعلَنُ بموجبِ إغلاقِ LIVE-47 غيرُ مُستوفى." >&2
+            exit 1
+          fi
+          echo "python3 وقناةُ pidfd حاضرتان — الشرطُ البيئيُّ المُعلَنُ (LIVE-47) مُستوفى ومُقاسٌ."
+
+      - name: بناء نواة جذر الثقة (mts ← mjs)
+        run: npm run build
+
+      # WL-374: اختباراتُ محاكي TPM (‏`tests/sim/`) كانت تُتخطّى كلُّها هنا، فدليلُ ADR 0006/0007
+      # المحاكى كانَ محلّيّاً لا يُعادُ قياسُه. تُشغَّلُ الآنَ على `swtpm` مؤقّتٍ على loopback،
+      # وتسقطُ الخطوةُ إن تُخطِّيَ اختبارٌ لغيابِ المحاكي. **محاكٍ لا عتاد** (‏ADR 0007 §9).
+      - name: اختبارات محاكي TPM على swtpm (WL-374) — دليل محاكاة لا عتاد
+        id: tpmsim
+        run: bash scripts/tpm-sim-ci.sh
+
+      # WL-434→WL-461: كانَ السكربتُ يرفعُ رؤوسَ الإخفاقِ العليا وحدها، ثمّ صارَ يرفعُ الـTAP
+      # كامِلًا عندَ الفشلِ — لكنَّ الفخَّ كانَ يحذفُ الملفَّ قبلَ الخطوةِ فلا يُرفَعُ شيءٌ قطّ.
+      # الآنَ (WL-461): الملفُّ يُكتبُ في `RUNNER_TEMP/xuux-sim-tap` فيبقى بعدَ الفخّ،
+      # ويُرفَعُ **دائمًا** (نجاحًا وفشلًا) — فأثرُ المحاكاةِ قابلٌ للتحققِ في كلِّ تشغيلةٍ،
+      # وخطوةُ الرفعِ تُسقِطُ إن غابَ الملفُّ (لا عودةَ للفجوةِ صامتةً).
+      - name: رفع TAP للمحاكي أثرًا دائمًا (WL-434/WL-461)
+        if: always() && steps.tpmsim.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tpm-sim-tap
+          path: ${{ runner.temp }}/xuux-sim-tap/sim.tap
+          retention-days: 14
+          if-no-files-found: error
+
+  # WL-685: **الفحصُ المطلوبُ** في حمايةِ `main` وفرعِ التكامل (‏`required_status_checks.contexts` =
+  # [«فحص الجودة الكامل»]، `app_id` 15368). GitHub يُسمّي فحصَ الوظيفةِ باسمِها `name:`، فهذه الوظيفةُ
+  # تحملُ الاسمَ وحدَها ولا تحملُه وظيفةٌ أخرى. وهي تَجري في كلِّ تشغيلةٍ (‏`pull_request` و`push` و`workflow_dispatch`)
+  # لأنّ `if: always()` يمنعُ تخطّيَها — **ووظيفةٌ مطلوبةٌ تُتخطّى تُقرأُ في الحمايةِ نجاحاً**، فلا شرطَ غيرُه هنا.
+  # والحكمُ في `scripts/ci-needs-verdict.mjs`: كلُّ وظيفةٍ في `needs` يجبُ أن تكونَ `success` حرفيّاً —
+  # `failure` و`cancelled` (‏ومنه بلوغُ السقف) و`skipped` وغيابُ النتيجةِ كلُّها سقوط. وقائمةُ `EXPECTED_JOBS`
+  # تُطابَقُ بـ`needs` في التشغيلِ، ويقيسُ `tests/tooling/ci-needs-verdict.test.mjs` أنّ `needs` = كلُّ وظيفةٍ سواها
+  # وسوى `gate-report`. استنساخٌ متناثرٌ لملفِّ الحكمِ وحدَه: لا تبعياتٍ ولا شبكة، وNode المثبَّتُ على العدّاءِ يكفيه.
+  quality-gate:
+    name: فحص الجودة الكامل
+    runs-on: ubuntu-latest
+    needs: [validate, tpm-sim]
+    if: always()
+    timeout-minutes: 10
+    steps:
+      - name: جلب ملف الحكم وحده
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/ci-needs-verdict.mjs
+          sparse-checkout-cone-mode: false
+
+      - name: حكم البوابة — كل وظيفة مطلوبة ناجحة وإلا سقوط (WL-685)
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          EXPECTED_JOBS: validate tpm-sim
+        run: node scripts/ci-needs-verdict.mjs
+
   gate-report:
     name: تقرير البوابتين G0 و G1
     runs-on: ubuntu-latest
-    needs: [validate]
+    # WL-685: يقرأُ حكمَ `quality-gate` الجامعَ (‏الحزمةُ ومحاكي TPM معاً) لا `validate` وحدَها.
+    needs: [quality-gate]
     if: always()
     steps:
       - name: خلاصة النتيجة
         run: |
-          if [ "${{ needs.validate.result }}" = "success" ]; then
+          if [ "${{ needs.quality-gate.result }}" = "success" ]; then
             echo "### ✅ البوابتان G0 و G1 — كل الفحوص خضراء" >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "### ⛔ فشل الفحص: ${{ needs.validate.result }}" >> "$GITHUB_STEP_SUMMARY"
+            echo "### ⛔ فشل الفحص: ${{ needs.quality-gate.result }}" >> "$GITHUB_STEP_SUMMARY"
             echo "لا يجوز الدمج. راجع docs/roadmap/04-execution-playbook.md §4.5" >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
