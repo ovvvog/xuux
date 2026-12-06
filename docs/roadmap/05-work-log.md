@@ -125,6 +125,7 @@
   - `docs/reviews/WL-682/sovereignty-rereview.md`
   - `docs/reviews/WL-682/sovereignty-rereview-2.md`
   - `docs/reviews/WL-682/sovereignty-rereview-3.md`
+  - `docs/reviews/WL-682/sovereignty-rereview-4.md`
   - `docs/reviews/WL-684/root-of-trust.md`
   - `config/work-log-ids.yaml`
   - `docs/audit/work-log-id-map.md`
